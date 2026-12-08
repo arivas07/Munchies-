@@ -48,6 +48,12 @@ async function route(req, env, url) {
     if (method === "POST" && parts[1] === "logout") return logout(req, db);
   }
 
+  // Quick check that the site and database are working: /api/health
+  if (method === "GET" && parts[0] === "health") {
+    const row = await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").first();
+    return json({ ok: true, database: row.n > 0 ? "connected" : "empty" });
+  }
+
   if (method === "GET" && parts[0] === "me") {
     const user = await currentUser(req, db);
     return json({ user: user ? publicUser(user) : null });
