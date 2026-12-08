@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Munchies</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #2b2b2b;
+      background: #fffaf3;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.6;
+    }
+    header {
+      padding: 1.25rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .logo { font-weight: 800; font-size: 1.4rem; color: #e0603a; }
+    nav a { margin-left: 1.5rem; color: #2b2b2b; text-decoration: none; }
+    nav a:hover { color: #e0603a; }
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 3rem 1.5rem;
+    }
+    h1 { font-size: clamp(2.2rem, 6vw, 3.8rem); line-height: 1.1; margin-bottom: 1rem; }
+    p.tagline { max-width: 34rem; font-size: 1.15rem; color: #5a5a5a; margin-bottom: 2rem; }
+    .button {
+      display: inline-block;
+      background: #e0603a;
+      color: #fff;
+      padding: 0.8rem 1.8rem;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .button:hover { background: #c94f2b; }
+    footer {
+      padding: 1.5rem;
+      text-align: center;
+      font-size: 0.9rem;
+      color: #777;
+      border-top: 1px solid #eee3d6;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">Munchies</div>
+    <nav>
+      <a href="#">Home</a>
+      <a href="#">About</a>
+      <a href="#">Contact</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Welcome to Munchies</h1>
+    <p class="tagline">Good snacks, good times. Find something tasty and keep coming back for more.</p>
+    <a class="button" href="#">Get started</a>
+  </main>
+
+  <footer>
+    &copy; <span id="year">2026</span> arivas07. All rights reserved.
+  </footer>
+
+  <script>
+    document.getElementById("year").textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
