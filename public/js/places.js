@@ -1,0 +1,201 @@
+// Finding nearby food places using OpenStreetMap data (free, no API key).
+import { parseHours, hoursStatus } from "./hours.js";
+import { findChain, avgPrice, bestProteinItem } from "./menus.js";
+
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const CACHE_MIN = 30;
+
+// Friendly food categories, built from OSM "cuisine" values.
+export const CATEGORIES = [
+  { key: "burger", label: "Burgers", emoji: "🍔", match: ["burger", "hamburger"] },
+  { key: "pizza", label: "Pizza", emoji: "🍕", match: ["pizza"] },
+  { key: "mexican", label: "Mexican", emoji: "🌮", match: ["mexican", "tex-mex", "taco", "tacos", "burrito"] },
+  { key: "chicken", label: "Chicken & wings", emoji: "🍗", match: ["chicken", "fried_chicken", "wings", "chicken_wings"] },
+  { key: "sandwich", label: "Sandwiches", emoji: "🥪", match: ["sandwich", "sub", "deli", "bagel"] },
+  { key: "asian", label: "Asian", emoji: "🥡", match: ["chinese", "japanese", "sushi", "ramen", "noodle", "thai", "vietnamese", "pho", "korean", "asian", "poke", "dumpling", "bubble_tea", "filipino"] },
+  { key: "indian", label: "Indian", emoji: "🍛", match: ["indian", "pakistani", "nepalese", "curry"] },
+  { key: "mediterranean", label: "Mediterranean", emoji: "🥙", match: ["mediterranean", "greek", "kebab", "middle_eastern", "lebanese", "turkish", "falafel", "shawarma", "gyro"] },
+  { key: "american", label: "American", emoji: "🍽️", match: ["american", "diner", "steak_house", "bbq", "barbecue", "regional", "southern", "soul_food"] },
+  { key: "breakfast", label: "Breakfast", emoji: "🥞", match: ["breakfast", "pancake", "waffle", "brunch"] },
+  { key: "healthy", label: "Healthy", emoji: "🥗", match: ["salad", "healthy", "vegetarian", "vegan", "juice", "smoothie", "bowl"] },
+  { key: "italian", label: "Italian", emoji: "🍝", match: ["italian", "pasta"] },
+  { key: "seafood", label: "Seafood", emoji: "🦐", match: ["seafood", "fish", "fish_and_chips"] },
+  { key: "coffee", label: "Coffee & bakery", emoji: "☕", match: ["coffee_shop", "coffee", "cafe", "bakery", "donut", "tea"] },
+  { key: "dessert", label: "Dessert", emoji: "🍦", match: ["ice_cream", "dessert", "frozen_yogurt", "cake", "crepe", "cookie"] },
+];
+const CAT_BY_CUISINE = new Map();
+for (const c of CATEGORIES) for (const m of c.match) CAT_BY_CUISINE.set(m, c.key);
+export const categoryInfo = (key) => CATEGORIES.find((c) => c.key === key);
+
+// ---------- location ----------
+
+export function getBrowserLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error("Your browser can't share location."));
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, label: "Your location" }),
+      (err) => reject(new Error(err.code === 1 ? "Location permission was denied." : "Couldn't get your location.")),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 }
+    );
+  });
+}
+
+export async function geocode(query) {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=${encodeURIComponent(query)}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error("Search failed. Try again.");
+  const data = await res.json();
+  if (!data.length) throw new Error("Couldn't find that place. Try a city or ZIP code.");
+  const label = data[0].display_name.split(",").slice(0, 2).join(",");
+  return { lat: Number(data[0].lat), lon: Number(data[0].lon), label };
+}
+
+// ---------- distance ----------
+
+export function milesBetween(a, b) {
+  const R = 3958.8;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// Rough drive time: roads are ~1.3x the straight line, ~25 mph average in town, +2 min to park.
+export const driveMinutes = (miles) => Math.max(2, Math.round((miles * 1.3) / 25 * 60 + 2));
+
+// ---------- Overpass ----------
+
+async function overpass(query) {
+  let lastErr;
+  for (const endpoint of OVERPASS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(query),
+      });
+      if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
+      return await res.json();
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw new Error(lastErr?.message?.includes("busy") ? lastErr.message + ". Try again in a minute." : "Couldn't load nearby places. Check your connection and try again.");
+}
+
+function cacheGet(key) {
+  try {
+    const hit = JSON.parse(localStorage.getItem(key) || "null");
+    if (hit && Date.now() - hit.t < CACHE_MIN * 60000) return hit.v;
+  } catch {}
+  return null;
+}
+function cacheSet(key, v) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
+  } catch {
+    // storage full: clear old place caches and move on
+    Object.keys(localStorage).filter((k) => k.startsWith("places:")).forEach((k) => localStorage.removeItem(k));
+  }
+}
+
+export async function fetchNearby(loc, radiusMiles) {
+  const meters = Math.round(radiusMiles * 1609.34);
+  const key = `places:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
+  let raw = cacheGet(key);
+  if (!raw) {
+    const q = `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"](around:${meters},${loc.lat},${loc.lon});out center tags 800;`;
+    const data = await overpass(q);
+    raw = data.elements.map(slim).filter(Boolean);
+    cacheSet(key, raw);
+  }
+  return raw.map((r) => enrich(r, loc));
+}
+
+export async function fetchPlace(id, loc) {
+  const types = { n: "node", w: "way", r: "relation" };
+  const t = types[id[0]];
+  const num = id.slice(1);
+  if (!t || !/^\d+$/.test(num)) throw new Error("Unknown place.");
+  const key = `place:${id}`;
+  let raw = cacheGet(key);
+  if (!raw) {
+    const data = await overpass(`[out:json][timeout:25];${t}(${num});out center tags;`);
+    if (!data.elements.length) throw new Error("That place wasn't found.");
+    raw = slim(data.elements[0]);
+    cacheSet(key, raw);
+  }
+  return enrich(raw, loc);
+}
+
+// Keep only what we use, so the cache stays small.
+function slim(el) {
+  const lat = el.lat ?? el.center?.lat;
+  const lon = el.lon ?? el.center?.lon;
+  const t = el.tags || {};
+  if (lat == null || !t.name) return null;
+  const keep = {};
+  for (const k of ["name", "amenity", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "payment:cash", "price_range"]) {
+    if (t[k]) keep[k] = t[k];
+  }
+  return { id: el.type[0] + el.id, lat, lon, tags: keep };
+}
+
+export function enrich(raw, loc) {
+  const t = raw.tags;
+  const chainData = findChain(t.brand, t.name);
+  const cuisines = (t.cuisine || "").split(/[;,]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const cats = new Set();
+  for (const c of cuisines) if (CAT_BY_CUISINE.has(c)) cats.add(CAT_BY_CUISINE.get(c));
+  if (chainData) cats.add(chainData.cuisine);
+  if (!cats.size) {
+    if (t.amenity === "cafe") cats.add("coffee");
+    else if (t.amenity === "ice_cream") cats.add("dessert");
+  }
+  const kind = t.amenity === "restaurant" ? "sit" : "fast";
+  let price = chainData?.price ?? (kind === "sit" ? 2 : 1);
+  if (t.price_range) price = Math.min(3, Math.max(1, (t.price_range.match(/\$/g) || []).length || price));
+  const week = parseHours(t.opening_hours);
+  const distance = loc ? milesBetween(loc, raw) : null;
+  return {
+    id: raw.id,
+    name: t.name,
+    lat: raw.lat,
+    lon: raw.lon,
+    amenity: t.amenity,
+    cuisines,
+    categories: [...cats],
+    chain: Boolean(chainData || t.brand || t["brand:wikidata"]),
+    chainData,
+    kind,
+    price,
+    priceEstimated: !t.price_range && !chainData,
+    avgPrice: avgPrice(chainData),
+    topProtein: bestProteinItem(chainData),
+    hoursRaw: t.opening_hours || null,
+    week,
+    hours: hoursStatus(week),
+    phone: t.phone || t["contact:phone"] || null,
+    website: t.website || t["contact:website"] || null,
+    address:
+      [[t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" "), t["addr:city"]].filter(Boolean).join(", ") || null,
+    driveThrough: t.drive_through === "yes",
+    delivery: t.delivery === "yes",
+    vegFriendly: ["yes", "only"].includes(t["diet:vegetarian"]) || ["yes", "only"].includes(t["diet:vegan"]),
+    distance,
+    driveMin: distance != null ? driveMinutes(distance) : null,
+  };
+}
+
+export const directionsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+
+// The small bundle saved with a group pick, so others can see it without reloading map data.
+export const pickInfo = (p) => ({
+  cats: p.categories,
+  kind: p.kind,
+  price: p.price,
+  chain: p.chain,
+  lat: +p.lat.toFixed(5),
+  lon: +p.lon.toFixed(5),
+});

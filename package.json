@@ -1,0 +1,14 @@
+{
+  "name": "munchies",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute munchies-db --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute munchies-db --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.50.0"
+  }
+}
