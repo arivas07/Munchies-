@@ -1,6 +1,6 @@
 // Service worker: lets Munchies install like an app and open offline with the last version it saw.
 // Always tries the network first, so new deploys show up right away.
-const CACHE = "munchies-v7";
+const CACHE = "munchies-v8";
 const SHELL = ["/", "/index.html", "/styles.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

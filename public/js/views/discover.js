@@ -96,6 +96,9 @@ function filtersHtml() {
   const n = activeCount();
   const under10 = f.maxPrice <= 10;
   const quick = `
+    <div class="searchbar">
+      <input type="search" class="search" data-filter="q" placeholder="Search tacos, Chipotle, pho…" value="${esc(f.q)}" aria-label="Search places or food" enterkeyhint="search">
+    </div>
     <div class="quick" role="group" aria-label="Quick filters">
       ${chip("toggle", "openNow", "Open now", f.openNow)}
       ${chip("toggle", "late", "Open late", f.late)}
@@ -110,7 +113,6 @@ function filtersHtml() {
     <section class="filters-wrap">${quick}
     <div class="filters" aria-label="More filters">
       <div class="filter-row">
-        <input type="search" class="search" data-filter="q" placeholder="Search places or food…" value="${esc(f.q)}" aria-label="Search">
         <label class="sort">Sort
           <select data-filter="sort">
             <option value="distance" ${f.sort === "distance" ? "selected" : ""}>Closest</option>
@@ -653,7 +655,7 @@ function deckHtml(all, maybeIds) {
       }
     </aside>`;
   if (!all.length)
-    return `<div class="deck-done"><h2>Nothing matches</h2><p class="muted">Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
+    return `<div class="deck-done"><h2>Nothing matches</h2><p class="muted">${state.filters.q ? `Nothing nearby matches "${esc(state.filters.q)}". Check the spelling, or try` : "Try"} a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
   if (pos >= all.length) {
     const saved = savedHere.length;
     return `<div class="deck-done"><h2>That's everything nearby</h2>
