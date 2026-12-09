@@ -51,10 +51,12 @@ function nightBanner() {
 function activeCount() {
   const f = state.filters;
   return (
-    (f.distance !== DEFAULT_FILTERS.distance) + f.prices.length + (f.kind !== "any") + (f.chain !== "any") +
+    (f.distance !== DEFAULT_FILTERS.distance) + (f.maxPrice < 100) + (f.kind !== "any") + (f.chain !== "any") +
     f.openNow + f.late + f.macros + f.protein + f.driveThru + f.favs + f.cats.length
   );
 }
+
+const priceLabel = (v) => (v >= 100 ? "$100+ (any)" : `$${v} a meal`);
 
 function filtersHtml() {
   const f = state.filters;
@@ -86,9 +88,9 @@ function filtersHtml() {
         <label class="range">Within <strong data-out="distance">${f.distance} mi</strong>
           <input type="range" min="1" max="15" step="1" value="${f.distance}" data-filter="distance" aria-label="Maximum distance in miles">
         </label>
-        <div class="group" role="group" aria-label="Price">
-          ${[1, 2, 3].map((p) => chip("price", p, dollars(p), f.prices.includes(p))).join("")}
-        </div>
+        <label class="range">Up to <strong data-out="maxPrice">${priceLabel(f.maxPrice)}</strong>
+          <input type="range" min="0" max="100" step="1" value="${f.maxPrice}" data-filter="maxPrice" aria-label="Maximum price per meal in dollars">
+        </label>
         <div class="group" role="group" aria-label="Type">
           ${chip("kind", "fast", "⚡ Fast", f.kind === "fast")}
           ${chip("kind", "sit", "🪑 Sit-down", f.kind === "sit")}
@@ -132,17 +134,24 @@ function applyFilters(list, f) {
         .includes(q)
     );
   }
-  if (f.prices.length) out = out.filter((p) => f.prices.includes(p.price));
+  // Max price per meal: cheaper places always stay in.
+  if (f.maxPrice < 100) out = out.filter((p) => p.mealPrice <= f.maxPrice);
   if (f.kind !== "any") out = out.filter((p) => p.kind === f.kind);
   if (f.chain === "chain") out = out.filter((p) => p.chain);
   if (f.chain === "local") out = out.filter((p) => !p.chain);
-  if (f.openNow) out = out.filter((p) => p.hours.open === true);
-  if (f.late || night) out = out.filter((p) => p.hours.late);
   if (f.macros) out = out.filter((p) => p.hasMenu);
   if (f.protein) out = out.filter((p) => p.topProtein && p.topProtein.p >= 30);
   if (f.driveThru) out = out.filter((p) => p.driveThrough);
   if (f.favs) out = out.filter((p) => state.favorites.has(p.id));
   if (f.cats.length) out = out.filter((p) => p.categories.some((c) => f.cats.includes(c)));
+
+  // Hours filters go last. Places whose hours aren't on the map aren't dropped: they're returned
+  // separately as "maybe" so they can be shown below the sure matches.
+  let maybe = [];
+  if (f.openNow || f.late || night) {
+    maybe = out.filter((p) => !p.hours.known && p.closedReports < 2);
+    out = out.filter((p) => p.hours.known && (!f.openNow || p.hours.open === true) && (!(f.late || night) || p.hours.late));
+  }
 
   const ppd = (p) => {
     const items = placeItems(p);
@@ -151,16 +160,15 @@ function applyFilters(list, f) {
   const sorters = {
     distance: (a, b) => a.distance - b.distance,
     best: (a, b) => bestFitScore(b) - bestFitScore(a) || a.distance - b.distance,
-    price: (a, b) => a.price - b.price || (a.avgPrice ?? 99) - (b.avgPrice ?? 99) || a.distance - b.distance,
+    price: (a, b) => a.mealPrice - b.mealPrice || a.distance - b.distance,
     protein: (a, b) => ppd(b) - ppd(a) || a.distance - b.distance,
     name: (a, b) => a.name.localeCompare(b.name),
   };
   const sorter = sorters[f.sort] || sorters.distance;
   // Reported-closed places sink to the bottom; at night, 24-hour places float to the top.
-  return out.sort(
-    (a, b) =>
-      (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b)
-  );
+  const order = (a, b) =>
+    (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b);
+  return { list: out.sort(order), maybe: maybe.sort(order) };
 }
 
 function statusLine(p) {
@@ -179,7 +187,9 @@ function placeCard(p) {
   const goalsSet = hasGoals(state.goals);
   const fitCount = goalsSet ? items.filter((i) => fitsGoals(i, state.goals)).length : 0;
   let macro;
-  if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
+  if (state.filters.cats.includes("healthy") && p.healthyPick)
+    macro = `<div class="macro-hint fit">🥗 Healthy pick: ${esc(p.healthyPick.name)} · <strong>${Math.round(p.healthyPick.p)}g protein</strong> · ${p.healthyPick.cal} cal${p.healthyPick.price ? ` · ${money(p.healthyPick.price)}` : ""}</div>`;
+  else if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
   else if (p.topProtein)
     macro = `<div class="macro-hint">💪 ${esc(p.topProtein.name)}: <strong>${Math.round(p.topProtein.p)}g protein</strong> · ${p.topProtein.cal} cal${p.topProtein.price ? ` · ${money(p.topProtein.price)}` : ""}</div>`;
   else macro = `<div class="macro-hint none">Menu & macros not added yet</div>`;
@@ -190,10 +200,10 @@ function placeCard(p) {
       <a class="card-main" href="#/place/${esc(p.id)}">
         <div class="card-top">
           <h3>${esc(p.name)}</h3>
-          <span class="price" title="${p.priceEstimated ? "Estimated price level" : "Price level"}">${dollars(p.price)}${p.priceEstimated ? "<sup>~</sup>" : ""}</span>
+          <span class="price" title="${p.mealPriceEstimated ? "Estimated price of one meal" : "Typical meal price, from the menu"}">~$${Math.round(p.mealPrice)}${p.mealPriceEstimated ? "<sup>est</sup>" : ""}</span>
         </div>
         <div class="meta">${catText(p.categories)}</div>
-        <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? " · 🚗" : ""}</div>
+        <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">🚗</span>` : ""}</div>
         ${statusLine(p)}
         ${p.closedReports ? `<div class="status closed small">⚠️ Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
         ${macro}
@@ -222,8 +232,8 @@ function renderResults() {
     el.innerHTML = `<div class="empty"><p>${esc(state.error)}</p><button class="btn" data-action="retry">Try again</button></div>`;
     return;
   }
-  const list = applyFilters(state.places, state.filters);
-  const hidden = state.filters.openNow || state.filters.late || nightOn() ? " · places with unknown hours are hidden" : "";
+  const { list, maybe } = applyFilters(state.places, state.filters);
+  const hidden = maybe.length ? ` · ${maybe.length} more don't list hours` : "";
   const bestHint =
     state.filters.sort === "best" && !hasGoals(state.goals)
       ? ` · <a href="#/account">Set your macro goals</a> to use Best for me`
@@ -237,15 +247,26 @@ function renderResults() {
   if (state.view === "map") {
     el.className = "map-wrap";
     if (!$("#map", el)) el.innerHTML = `<div id="map" class="map"></div>`;
-    renderMap($("#map", el), state.loc, list).catch((e) => {
+    renderMap($("#map", el), state.loc, [...list, ...maybe]).catch((e) => {
       el.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`;
     });
   } else {
     destroyMap();
     el.className = "grid";
-    el.innerHTML = list.length
-      ? list.slice(0, 150).map(placeCard).join("")
-      : `<div class="empty"><p>Nothing matches those filters. Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
+    const maybeHtml = maybe.length
+      ? `<details class="maybe" ${list.length ? "" : "open"}>
+          <summary>🕒 ${maybe.length} more place${maybe.length === 1 ? "" : "s"} nearby that don't list their hours <span class="muted small">They might be open: check before you go</span></summary>
+          <div class="grid">${maybe.slice(0, 100).map(placeCard).join("")}</div>
+        </details>`
+      : "";
+    const missing = `<p class="muted small missing-link">Missing a place? Menus and places come from OpenStreetMap, which anyone can edit.
+      <a href="https://www.openstreetmap.org/edit#map=18/${state.loc.lat.toFixed(5)}/${state.loc.lon.toFixed(5)}" target="_blank" rel="noopener">Add it on OpenStreetMap</a> and it'll show up here.</p>`;
+    el.innerHTML =
+      (list.length
+        ? list.slice(0, 150).map(placeCard).join("")
+        : `<div class="empty"><p>Nothing ${maybe.length ? "with listed hours " : ""}matches those filters. Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`) +
+      maybeHtml +
+      missing;
   }
   refreshPickingBanner();
 }
@@ -309,6 +330,12 @@ function bind() {
         renderResults();
       }, 150);
     }
+    if (t.dataset.filter === "maxPrice") {
+      state.filters.maxPrice = Number(t.value);
+      $("[data-out='maxPrice']").textContent = priceLabel(state.filters.maxPrice);
+      save("filters", state.filters);
+      renderResults();
+    }
     if (t.dataset.filter === "distance") {
       state.filters.distance = Number(t.value);
       $("[data-out='distance']").textContent = `${t.value} mi`;
@@ -343,8 +370,7 @@ function bind() {
     const f = state.filters;
     const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
     const a = t.dataset.action;
-    if (t.dataset.price) f.prices = toggleIn(f.prices, Number(t.dataset.price));
-    else if (t.dataset.kind) f.kind = f.kind === t.dataset.kind ? "any" : t.dataset.kind;
+    if (t.dataset.kind) f.kind = f.kind === t.dataset.kind ? "any" : t.dataset.kind;
     else if (t.dataset.chain) f.chain = f.chain === t.dataset.chain ? "any" : t.dataset.chain;
     else if (t.dataset.toggle) f[t.dataset.toggle] = !f[t.dataset.toggle];
     else if (t.dataset.cat) f.cats = toggleIn(f.cats, t.dataset.cat);

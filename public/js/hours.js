@@ -28,8 +28,15 @@ function toMinutes(t) {
 // Returns an array of 7 arrays (Sunday first) of [startMin, endMin] intervals, or null if unparseable.
 export function parseHours(raw) {
   if (!raw || typeof raw !== "string") return null;
-  const str = raw.trim();
-  if (str === "24/7") return Array.from({ length: 7 }, () => [[0, 1440]]);
+  // Clean up common ways people type hours on the map:
+  // "11:00 - 22:00", "Mo-Fr 07:00-22:00, Sa 08:00-20:00", "Mo-Su 10:00-02:00 open", "Mon-Fri".
+  const str = raw
+    .trim()
+    .replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g, (d) => d.slice(0, 2))
+    .replace(/(\d)\s*[-–]\s*(\d)/g, "$1-$2")
+    .replace(/(\d{2})\s*,\s*(?=(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/g, "$1;")
+    .replace(/\s+open\b/gi, "");
+  if (str === "24/7" || /^(Mo-Su|Su-Sa) 00:00-24:00$/.test(str)) return Array.from({ length: 7 }, () => [[0, 1440]]);
 
   const week = Array.from({ length: 7 }, () => null);
   let understood = false;
@@ -39,7 +46,8 @@ export function parseHours(raw) {
     if (!rule) continue;
     // Skip holiday-only rules and anything with months / week numbers / dates
     if (/^(PH|SH)\b/.test(rule)) continue;
-    if (/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|week)\b|\d{4}/.test(rule)) return null;
+    // Rules for specific dates or months (e.g. "Dec 25 off") are ignored; the weekly rules still count.
+    if (/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|week)\b|\d{4}|easter/i.test(rule)) continue;
 
     let days = [0, 1, 2, 3, 4, 5, 6];
     let timePart = rule;
@@ -102,7 +110,7 @@ export function fmtTime(mins) {
 
 // Status summary for display + filters.
 export function hoursStatus(week, now = new Date()) {
-  if (!week) return { known: false, open: null, late: null, label: "Hours unknown", minutesLeft: null };
+  if (!week) return { known: false, open: null, late: null, label: "Hours not listed", minutesLeft: null };
   const cur = openAt(week, now);
   // "Late night" = open at 11:30 PM on the current night (before 5 AM counts as the previous night).
   const night = new Date(now);
