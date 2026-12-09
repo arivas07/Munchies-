@@ -170,18 +170,28 @@ function overpass(query, { hedgeMs = 4000, timeoutMs = 25000 } = {}) {
 }
 
 // Our own server keeps a shared copy of each area, so only the first person nearby waits on OpenStreetMap.
-async function fetchFromMunchies(loc, radiusMiles) {
+// It answers right away either way; if it's slow or down we just skip it.
+async function sharedGet(cell, radius) {
   const c = new AbortController();
-  const timer = setTimeout(() => c.abort(), 30000);
+  const timer = setTimeout(() => c.abort(), 4000);
   try {
-    const res = await fetch(`/api/nearby?lat=${loc.lat}&lon=${loc.lon}&r=${radiusMiles}`, { signal: c.signal });
-    if (!res.ok) throw new Error("nearby " + res.status);
+    const res = await fetch(`/api/nearby?cell=${cell}&r=${radius}`, { signal: c.signal });
+    if (!res.ok) return null;
     const list = await res.json();
-    if (!Array.isArray(list)) throw new Error("nearby bad body");
-    return list;
+    return Array.isArray(list) && list.length ? list : null;
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+function sharedPut(cell, radius, list) {
+  try {
+    const body = JSON.stringify(list);
+    if (body.length > 1800000) return;
+    fetch(`/api/nearby?cell=${cell}&r=${radius}`, { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+  } catch {}
 }
 
 async function fetchFromOverpass(loc, radiusMiles) {
@@ -219,19 +229,24 @@ function cacheSet(key, v) {
 }
 
 export async function fetchNearby(loc, radiusMiles) {
-  const at = `${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}`;
+  // Snap to a ~0.7 mile grid and search a little wider, so nearby people share the same search.
+  const cLat = Math.round(loc.lat * 100) / 100;
+  const cLon = Math.round(loc.lon * 100) / 100;
+  const cell = `${cLat.toFixed(2)},${cLon.toFixed(2)}`;
+  const radii = [3, 5, 10, 15];
+  const r = radii.find((x) => x >= radiusMiles) || 15;
   // A saved bigger search covers a smaller one.
   let raw = null;
-  for (const r of [3, 5, 10, 15]) if (r >= radiusMiles && !raw?.length) raw = cacheGet(`places4:${at}:${r}`);
+  for (const x of radii) if (x >= r && !raw?.length) raw = cacheGet(`places5:${cell}:${x}`);
   if (!raw?.length) {
-    try {
-      raw = await fetchFromMunchies(loc, radiusMiles);
-    } catch {
-      raw = await fetchFromOverpass(loc, radiusMiles); // our server had trouble: go straight to the map servers
+    raw = await sharedGet(cell, r + 0.5);
+    if (!raw) {
+      raw = await fetchFromOverpass({ lat: cLat, lon: cLon }, r + 0.5);
+      if (raw.length) sharedPut(cell, r + 0.5, raw);
     }
-    if (raw.length) cacheSet(`places4:${at}:${radiusMiles}`, raw); // never remember an empty result
+    if (raw.length) cacheSet(`places5:${cell}:${r}`, raw); // never remember an empty result
   }
-  return raw.map((r) => enrich(r, loc));
+  return raw.map((p) => enrich(p, loc));
 }
 
 export async function fetchPlace(id, loc) {

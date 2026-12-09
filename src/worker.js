@@ -67,7 +67,8 @@ async function route(req, env, url) {
     if (method === "POST" && b === "logout") return logout(req, db);
     if (method === "POST" && b === "reset") return resetPassword(req, db);
   }
-  if (method === "GET" && a === "nearby" && !b) return nearby(url, db);
+  if (method === "GET" && a === "nearby" && !b) return nearbyGet(url, db);
+  if (method === "POST" && a === "nearby" && !b) return nearbyPut(req, db, url);
   const user = await currentUser(req, db);
   if (method === "GET" && a === "me") return json({ user: user ? publicUser(user, true) : null });
   if (a === "places" && b === "summary" && method === "POST") return placesSummary(req, db);
@@ -1442,112 +1443,63 @@ async function shareRoute(req, env, url) {
   return sharePage(url, { title: "Munchies 🍔", description: "Late-night food near you, with prices and macros.", target: "/#/" });
 }
 
-// ---------- nearby places (shared cache in front of OpenStreetMap) ----------
+// ---------- nearby places: shared cache ----------
+// Browsers look places up on OpenStreetMap themselves (OpenStreetMap's servers don't reliably answer
+// Cloudflare), then hand the result here so the next person in the same area gets it instantly.
+// Areas are snapped to a ~0.7 mile grid; each saved search covers radius + 0.5 mi around the grid point.
 
-const OVERPASS_SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
-const NEARBY_RADII = [3, 5, 10, 15];
 const NEARBY_TTL_MS = 12 * 3600000;
-const NEARBY_PAD_MI = 0.5; // covers the gap between someone's real spot and the grid cell center
-const STORE_BRANDS = "7-Eleven|Wawa|Sheetz|QuikTrip|QT|Casey's|Casey's General Store|Kwik Trip|Royal Farms|Buc-ee's";
-const KEEP_TAGS = ["name", "amenity", "shop", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "diet:halal", "diet:gluten_free", "payment:cash", "price_range"];
+const NEARBY_RADII = [3.5, 5.5, 10.5, 15.5];
+const NEARBY_MAX_BYTES = 1800000;
+const KEEP_TAGS = new Set(["name", "amenity", "shop", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "diet:halal", "diet:gluten_free", "payment:cash", "price_range"]);
+const CELL_RE = /^-?\d{1,2}\.\d{2},-?\d{1,3}\.\d{2}$/;
 
-function slimElement(el) {
-  const lat = el.lat ?? el.center?.lat;
-  const lon = el.lon ?? el.center?.lon;
-  const t = el.tags || {};
-  if (lat == null || !t.name) return null;
-  const tags = {};
-  for (const k of KEEP_TAGS) if (t[k]) tags[k] = t[k];
-  return { id: el.type[0] + el.id, lat, lon, tags };
+function nearbyKey(cellText, radiusText) {
+  const cell = String(cellText || "");
+  const radius = Number(radiusText);
+  if (!CELL_RE.test(cell) || !NEARBY_RADII.includes(radius)) throw new HttpError(400, "Bad area.");
+  return { cell, radius };
 }
 
-async function overpassOnce(endpoint, query, signal) {
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Munchies/1.0 (late-night food finder)" },
-    body: "data=" + encodeURIComponent(query),
-    signal,
-  });
-  if (!res.ok) throw new Error(`overpass ${res.status}`);
-  const data = await res.json();
-  if (data.remark && /error|timed out|out of memory/i.test(data.remark)) throw new Error("overpass timeout");
-  return data.elements || [];
-}
-
-// Ask the main server; if it hasn't answered in a few seconds, ask the backup too and take whichever answers first.
-function overpassHedged(query, { hedgeMs = 5000, timeoutMs = 24000 } = {}) {
-  return new Promise((resolve, reject) => {
-    const ctrls = [];
-    let failed = 0;
-    let started = 0;
-    let done = false;
-    const finish = (fn, v) => {
-      if (done) return;
-      done = true;
-      clearTimeout(hedge);
-      clearTimeout(timer);
-      ctrls.forEach((c) => c.abort());
-      fn(v);
-    };
-    const start = () => {
-      if (done || started >= OVERPASS_SERVERS.length) return;
-      const c = new AbortController();
-      ctrls.push(c);
-      overpassOnce(OVERPASS_SERVERS[started++], query, c.signal).then(
-        (v) => finish(resolve, v),
-        (e) => {
-          if (++failed >= OVERPASS_SERVERS.length) finish(reject, e);
-          else start(); // that one failed outright: try the other right away
-        }
-      );
-    };
-    const hedge = setTimeout(start, hedgeMs);
-    const timer = setTimeout(() => finish(reject, new Error("overpass slow")), timeoutMs);
-    start();
-  });
-}
-
-async function nearby(url, db) {
-  const lat = Number(url.searchParams.get("lat"));
-  const lon = Number(url.searchParams.get("lon"));
-  const want = Number(url.searchParams.get("r"));
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, "Bad location.");
-  const r = NEARBY_RADII.find((x) => x >= want) || 15;
-  const cLat = Math.round(lat * 100) / 100;
-  const cLon = Math.round(lon * 100) / 100;
-  const cell = `${cLat.toFixed(2)},${cLon.toFixed(2)}`;
-  const radius = r + NEARBY_PAD_MI;
-  const headers = { "cache-control": "private, max-age=1800" };
-
+async function nearbyGet(url, db) {
+  const { cell, radius } = nearbyKey(url.searchParams.get("cell"), url.searchParams.get("r"));
   const hit = await db
     .prepare("SELECT body FROM area_cache WHERE cell = ? AND radius >= ? AND created_at > ? ORDER BY radius LIMIT 1")
     .bind(cell, radius, now() - NEARBY_TTL_MS)
     .first();
-  if (hit) return new Response(hit.body, { headers: { "content-type": "application/json; charset=utf-8", "x-munchies-cache": "hit", ...headers } });
+  if (!hit) return json({ miss: true }, 404);
+  return new Response(hit.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, max-age=1800" } });
+}
 
-  const around = `(around:${Math.round(radius * 1609.34)},${cLat},${cLon})`;
-  const food = overpassHedged(`[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`);
-  // Gas stations / 24h stores are a bonus: never let them hold up the restaurants for long.
-  const stores = overpassHedged(`[out:json][timeout:15];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`, { timeoutMs: 15000 }).catch(() => []);
-  let foodEls;
+async function nearbyPut(req, db, url) {
+  const { cell, radius } = nearbyKey(url.searchParams.get("cell"), url.searchParams.get("r"));
+  const text = await req.text();
+  if (text.length > NEARBY_MAX_BYTES) throw new HttpError(413, "Too big.");
+  // First person wins: don't let anyone overwrite a fresh area.
+  const fresh = await db.prepare("SELECT 1 FROM area_cache WHERE cell = ? AND radius >= ? AND created_at > ?").bind(cell, radius, now() - NEARBY_TTL_MS).first();
+  if (fresh) return json({ ok: true, kept: true });
+  let list;
   try {
-    foodEls = await food;
+    list = JSON.parse(text);
   } catch {
-    throw new HttpError(503, "Map data server busy.");
+    throw new HttpError(400, "Bad data.");
   }
-  const storeEls = await Promise.race([stores, new Promise((r2) => setTimeout(() => r2([]), 3000))]);
-  const seen = new Set();
-  const places = [...foodEls, ...storeEls].map(slimElement).filter((p) => p && !seen.has(p.id) && seen.add(p.id));
-  const body = JSON.stringify(places);
-  if (places.length && body.length < 1900000) {
-    try {
-      await db.batch([
-        db.prepare("INSERT OR REPLACE INTO area_cache (cell, radius, body, created_at) VALUES (?, ?, ?, ?)").bind(cell, radius, body, now()),
-        db.prepare("DELETE FROM area_cache WHERE created_at < ?").bind(now() - 2 * NEARBY_TTL_MS),
-      ]);
-    } catch (e) {
-      console.error("area_cache write failed", e);
-    }
+  if (!Array.isArray(list) || !list.length || list.length > 5000) throw new HttpError(400, "Bad data.");
+  const [cLat, cLon] = cell.split(",").map(Number);
+  const maxDeg = (radius + 1) / 69; // places must actually be in this area
+  const clean = [];
+  for (const p of list) {
+    if (!p || !PLACE_ID_RE.test(p.id) || typeof p.lat !== "number" || typeof p.lon !== "number") continue;
+    if (Math.abs(p.lat - cLat) > maxDeg || Math.abs(p.lon - cLon) > maxDeg * 1.6) continue;
+    const tags = {};
+    for (const [k, v] of Object.entries(p.tags || {})) if (KEEP_TAGS.has(k) && typeof v === "string") tags[k] = v.slice(0, 300);
+    if (!tags.name) continue;
+    clean.push({ id: p.id, lat: p.lat, lon: p.lon, tags });
   }
-  return new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "x-munchies-cache": "miss", ...headers } });
+  if (!clean.length) return json({ ok: true, saved: false });
+  await db.batch([
+    db.prepare("INSERT OR REPLACE INTO area_cache (cell, radius, body, created_at) VALUES (?, ?, ?, ?)").bind(cell, radius, JSON.stringify(clean), now()),
+    db.prepare("DELETE FROM area_cache WHERE created_at < ?").bind(now() - 2 * NEARBY_TTL_MS),
+  ]);
+  return json({ ok: true, saved: true });
 }
