@@ -343,6 +343,7 @@ export function enrich(raw, loc) {
   const place = {
     id: raw.id,
     name: t.name,
+    brand: t.brand || null,
     lat: raw.lat,
     lon: raw.lon,
     amenity: t.amenity,

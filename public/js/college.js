@@ -52,8 +52,11 @@ export function cardMatch(place) {
   if (exact) return exact;
   // Chains on the official list only count near campus, not every location in town.
   if (!nearCampus(place, 0.5)) return null;
-  const n = norm(place.name);
-  return c.names.find((r) => n.startsWith(r.nameKey)) || null;
+  // Names on the official list match any spelling of that place: "Domino's" matches "Domino's Pizza",
+  // "Rincon Tapatio" matches "El Rincón Tapatío". Short names have to start the name.
+  const names = [norm(place.name), norm(place.brand)].filter(Boolean);
+  const hit = (n, key) => (key.length >= 6 ? n.includes(key) : n.startsWith(key));
+  return c.names.find((r) => names.some((n) => hit(n, r.nameKey))) || null;
 }
 
 export function resetCollege() {

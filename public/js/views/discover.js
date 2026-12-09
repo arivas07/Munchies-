@@ -302,7 +302,11 @@ function renderResults() {
       (nightOn() ? ` · late-night mode, 24-hour spots first (<button class="link" data-action="night-off">turn off</button>)` : "");
   const hidden = maybe.length ? `${maybe.length} more don't list hours` : "";
   const bestHint = f.sort === "best" && !hasGoals(state.goals) ? `<a href="#/account">Set your macro goals</a> to use Best for my goals` : "";
-  meta.innerHTML = [hidden, bestHint].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
+  const cardHint =
+    f.card && state.college
+      ? `Places on ${esc(state.college.name)}'s ${esc(state.college.short)} list, plus ones students marked. Missing one? Open it and tap <b>Yes, it takes ${esc(state.college.short)}</b>.`
+      : "";
+  meta.innerHTML = [hidden, bestHint, cardHint].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
   if (state.view === "swipe") {
     destroyMap();
     el.className = "";
