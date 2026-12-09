@@ -99,7 +99,11 @@ async function overpass(query) {
         body: "data=" + encodeURIComponent(query),
       });
       if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
-      return await res.json();
+      const data = await res.json();
+      // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
+      // Treat that as a failure (and try the next server) instead of "nothing nearby".
+      if (data.remark && /error|timed out|out of memory/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
+      return data;
     } catch (e) {
       lastErr = e;
     }
@@ -119,20 +123,29 @@ function cacheSet(key, v) {
     localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
   } catch {
     // storage full: clear old place caches and move on
-    Object.keys(localStorage).filter((k) => /^places2?:/.test(k)).forEach((k) => localStorage.removeItem(k));
+    Object.keys(localStorage).filter((k) => /^places\d?:/.test(k)).forEach((k) => localStorage.removeItem(k));
   }
 }
 
 export async function fetchNearby(loc, radiusMiles) {
   const meters = Math.round(radiusMiles * 1609.34);
-  const key = `places2:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
+  const key = `places3:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
   let raw = cacheGet(key);
-  if (!raw) {
+  if (!raw?.length) {
     const around = `(around:${meters},${loc.lat},${loc.lon})`;
-    const q = `[out:json][timeout:30];(nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};);out center tags 2500;`;
-    const data = await overpass(q);
-    raw = data.elements.map(slim).filter(Boolean);
-    cacheSet(key, raw);
+    // Restaurants first. Gas stations are a separate, optional request: if it's slow or fails,
+    // the restaurants still show.
+    const food = await overpass(
+      `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`
+    );
+    const stores = await overpass(
+      `[out:json][timeout:15];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`
+    ).catch(() => ({ elements: [] }));
+    const seen = new Set();
+    raw = [...food.elements, ...stores.elements]
+      .map(slim)
+      .filter((r) => r && !seen.has(r.id) && seen.add(r.id));
+    if (raw.length) cacheSet(key, raw); // never remember an empty result
   }
   return raw.map((r) => enrich(r, loc));
 }
