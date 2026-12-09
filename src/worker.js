@@ -84,6 +84,7 @@ async function route(req, env, url) {
   // Everything below needs an account
   if (!user) throw new HttpError(401, "Log in first.");
 
+  if (a === "invite" && !b && (method === "GET" || method === "POST")) return myInvite(db, user);
   if (a === "account") {
     if (b === "goals" && method === "PUT") return saveGoals(req, db, user);
     if (b === "password" && method === "POST") return changePassword(req, db, user);
@@ -1268,6 +1269,22 @@ async function inviteInfo(db, code) {
     .first();
 }
 
+// Everyone gets one personal invite link to the website (no group needed), made the first time they ask.
+async function myInvite(db, user) {
+  let row = await db.prepare("SELECT code FROM site_invites WHERE created_by = ? AND label = 'personal' LIMIT 1").bind(user.id).first();
+  if (!row) {
+    let code;
+    for (let i = 0; i < 10; i++) {
+      code = randomCode(6);
+      if (!(await db.prepare("SELECT 1 FROM site_invites WHERE code = ?").bind(code).first())) break;
+    }
+    await db.prepare("INSERT INTO site_invites (code, label, created_by, created_at) VALUES (?, 'personal', ?, ?)").bind(code, user.id, now()).run();
+    row = { code };
+  }
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE invite_code = ?").bind(row.code).first();
+  return json({ code: row.code, signups: n?.n || 0 });
+}
+
 // ---------- admin ----------
 
 function requireAdmin(user) {
@@ -1320,8 +1337,8 @@ async function adminOverview(db) {
        GROUP BY place_id, item HAVING down >= 2 AND down > up ORDER BY last DESC LIMIT 100`
     ),
     invites: await all(
-      `SELECT i.code, i.label, i.created_at, (SELECT COUNT(*) FROM users u WHERE u.invite_code = i.code) AS signups
-       FROM site_invites i ORDER BY i.created_at DESC`
+      `SELECT i.code, i.label, i.created_at, c.display_name AS by_name, (SELECT COUNT(*) FROM users u WHERE u.invite_code = i.code) AS signups
+       FROM site_invites i LEFT JOIN users c ON c.id = i.created_by ORDER BY i.created_at DESC`
     ),
     users: await all(
       `SELECT u.id, u.username, u.display_name, u.created_at, u.is_admin, u.invite_code,

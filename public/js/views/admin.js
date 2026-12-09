@@ -50,7 +50,7 @@ function draw(d) {
           ? `<ul class="list">${d.invites
               .map(
                 (i) => `<li>
-                  <div><strong>${esc(i.label || "Invite")}</strong> · <code>${esc(i.code)}</code><div class="muted small">${i.signups} signed up · made ${fmtDate(i.created_at)}</div></div>
+                  <div><strong>${i.label === "personal" ? `${esc(i.by_name || "Someone")}'s personal link` : esc(i.label || "Invite")}</strong> · <code>${esc(i.code)}</code><div class="muted small">${i.signups} signed up · made ${fmtDate(i.created_at)}</div></div>
                   <div class="row"><button class="btn small ghost" data-share-invite="${esc(i.code)}">📤 Share</button>${del("invites", i.code)}</div>
                 </li>`
               )
