@@ -287,7 +287,40 @@ export async function fetchNearby(loc, radiusMiles) {
     }
     if (raw.length) cacheSet(`places5:${cell}:${r}`, raw); // never remember an empty result
   }
-  return raw.map((p) => enrich(p, loc));
+  return dedupe(raw).map((p) => enrich(p, loc));
+}
+
+// OpenStreetMap often has the same restaurant twice: a pin and the building outline, or two pins
+// someone added. Same name within ~100 m (and not at two different street addresses) = one place.
+// Keep the copy with the most info, and fill its gaps from the other.
+const DUP_MILES = 0.06;
+const nameKey = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+const addrOf = (t) => (t["addr:housenumber"] && t["addr:street"] ? `${t["addr:housenumber"]} ${nameKey(t["addr:street"])}` : null);
+export function dedupe(list) {
+  const groups = new Map();
+  for (const p of list) {
+    const k = nameKey(p.tags.name);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  }
+  const out = [];
+  for (const items of groups.values()) {
+    const kept = [];
+    // Richest first, so it's the one that stays.
+    items.sort((a, b) => Object.keys(b.tags).length - Object.keys(a.tags).length || (a.id[0] === "n" ? -1 : 1));
+    for (const p of items) {
+      const same = kept.find((k) => {
+        const a = addrOf(k.tags);
+        const b = addrOf(p.tags);
+        if (a && b) return a === b;
+        return milesBetween(k, p) <= DUP_MILES;
+      });
+      if (same) same.tags = { ...p.tags, ...same.tags };
+      else kept.push({ ...p, tags: { ...p.tags } });
+    }
+    out.push(...kept);
+  }
+  return out;
 }
 
 export async function fetchPlace(id, loc) {
