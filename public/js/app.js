@@ -9,6 +9,13 @@ import { renderTracker } from "./views/tracker.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderWelcome, showTour } from "./views/welcome.js";
 import { feedbackModal } from "./core.js";
+import { report } from "./places.js";
+
+// Send crashes to the server log (message and file only), so a broken page can be fixed fast.
+let reported = 0;
+const reportError = (msg, where) => reported++ < 5 && report("js-error", { error: String(msg).slice(0, 200), where: String(where || "").slice(0, 120) });
+window.addEventListener("error", (e) => reportError(e.message, `${(e.filename || "").split("/").pop()}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => reportError(e.reason?.message || e.reason, (e.reason?.stack || "").split("\n")[1]));
 import { startActivityChecks, stopActivityChecks, activityOn } from "./notify.js";
 
 async function loadUser() {

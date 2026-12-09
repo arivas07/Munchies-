@@ -5,7 +5,21 @@ import { findChain, avgPrice, bestProteinItem, placeItems, healthiestItem } from
 // Gas stations / 24-hour stores with real hot food, which matter late at night.
 const STORE_BRANDS = "7-Eleven|Wawa|Sheetz|QuikTrip|QT|Casey's|Casey's General Store|Kwik Trip|Royal Farms|Buc-ee's";
 
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
+
+// Quietly tell our server how loading went, so problems can be diagnosed without guessing.
+export function report(kind, detail = {}) {
+  try {
+    const body = JSON.stringify({ kind, ...detail });
+    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/diag", new Blob([body], { type: "application/json" })))) {
+      fetch("/api/diag", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    }
+  } catch {}
+}
 const CACHE_MIN = 6 * 60; // opening hours are worked out live from the saved tags, so a few hours is fine
 
 // Friendly food categories, built from OSM "cuisine" values.
@@ -111,29 +125,37 @@ export const DIETS = [
 // ---------- Overpass ----------
 
 async function overpassOnce(endpoint, query, signal) {
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: "data=" + encodeURIComponent(query),
-    signal,
-  });
-  if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
-  const data = await res.json();
-  // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
-  // Treat that as a failure instead of "nothing nearby".
-  if (data.remark && /error|timed out|out of memory/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
-  return data;
+  const t0 = Date.now();
+  const host = new URL(endpoint).host;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "data=" + encodeURIComponent(query),
+      signal,
+    });
+    if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
+    const data = await res.json();
+    // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
+    if (data.remark && /error|timed out|out of memory|runtime/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
+    return data;
+  } catch (e) {
+    if (e.name !== "AbortError") report("overpass-fail", { host, error: String(e.message || e).slice(0, 200), ms: Date.now() - t0 });
+    throw e;
+  }
 }
 
-// Ask the main server; if it hasn't answered in a few seconds, ask the backup too and use
-// whichever answers first. Give up after timeoutMs instead of spinning forever.
-function overpass(query, { hedgeMs = 4000, timeoutMs = 25000 } = {}) {
+// Try the map servers one at a time. If one fails, move straight to the next. If one is just slow,
+// leave it running but also ask the next one after a while, and use whichever answers first.
+// Each server gets plenty of time: a slow answer is better than none.
+function overpass(query, { hedgeMs = 12000, timeoutMs = 75000, servers = OVERPASS } = {}) {
   return new Promise((resolve, reject) => {
     const ctrls = [];
     let started = 0;
     let failed = 0;
     let lastErr;
     let done = false;
+    let hedge;
     const finish = (fn, v) => {
       if (done) return;
       done = true;
@@ -148,19 +170,20 @@ function overpass(query, { hedgeMs = 4000, timeoutMs = 25000 } = {}) {
         new Error(lastErr?.message?.includes("busy") ? lastErr.message + ". Try again in a minute." : "Couldn't load nearby places. Check your connection and try again.")
       );
     const start = () => {
-      if (done || started >= OVERPASS.length) return;
+      if (done || started >= servers.length) return;
       const c = new AbortController();
       ctrls.push(c);
-      overpassOnce(OVERPASS[started++], query, c.signal).then(
+      overpassOnce(servers[started++], query, c.signal).then(
         (v) => finish(resolve, v),
         (e) => {
           lastErr = e;
-          if (++failed >= OVERPASS.length) fail();
-          else start();
+          if (++failed >= servers.length) fail();
+          else if (failed >= started) start();
         }
       );
+      clearTimeout(hedge);
+      hedge = setTimeout(start, hedgeMs);
     };
-    const hedge = setTimeout(start, hedgeMs);
     const timer = setTimeout(() => {
       lastErr = new Error("Map data server busy (slow)");
       fail();
@@ -196,15 +219,14 @@ function sharedPut(cell, radius, list) {
 
 async function fetchFromOverpass(loc, radiusMiles) {
   const around = `(around:${Math.round(radiusMiles * 1609.34)},${loc.lat},${loc.lon})`;
-  // Gas stations are a separate, optional request that runs alongside the restaurants.
-  const storesP = overpass(
-    `[out:json][timeout:15];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`,
-    { timeoutMs: 15000 }
-  ).catch(() => ({ elements: [] }));
   const food = await overpass(
-    `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`
+    `[out:json][timeout:60];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`
   );
-  const stores = await Promise.race([storesP, new Promise((r) => setTimeout(() => r({ elements: [] }), 3000))]);
+  // Gas stations are a bonus: asked only after the restaurants are in, from one server, and skipped if slow.
+  const stores = await overpass(
+    `[out:json][timeout:10];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`,
+    { timeoutMs: 8000, hedgeMs: 99999, servers: OVERPASS.slice(0, 1) }
+  ).catch(() => ({ elements: [] }));
   const seen = new Set();
   return [...food.elements, ...stores.elements].map(slim).filter((r) => r && !seen.has(r.id) && seen.add(r.id));
 }
@@ -239,9 +261,17 @@ export async function fetchNearby(loc, radiusMiles) {
   let raw = null;
   for (const x of radii) if (x >= r && !raw?.length) raw = cacheGet(`places5:${cell}:${x}`);
   if (!raw?.length) {
+    const t0 = Date.now();
     raw = await sharedGet(cell, r + 0.5);
-    if (!raw) {
-      raw = await fetchFromOverpass({ lat: cLat, lon: cLon }, r + 0.5);
+    if (raw) report("load", { source: "shared", n: raw.length, ms: Date.now() - t0 });
+    else {
+      try {
+        raw = await fetchFromOverpass({ lat: cLat, lon: cLon }, r + 0.5);
+      } catch (e) {
+        report("load-fail", { error: String(e.message).slice(0, 200), ms: Date.now() - t0, r });
+        throw e;
+      }
+      report("load", { source: "map", n: raw.length, ms: Date.now() - t0, r });
       if (raw.length) sharedPut(cell, r + 0.5, raw);
     }
     if (raw.length) cacheSet(`places5:${cell}:${r}`, raw); // never remember an empty result
