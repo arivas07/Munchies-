@@ -354,9 +354,13 @@ async function signup(req, db) {
     .bind(name, display, hash, salt, now(), recovery.hash)
     .run();
   const id = res.meta.last_row_id;
+  let collegeKey = null;
   if (college) {
     const c = await db.prepare("SELECT key FROM colleges WHERE key = ?").bind(str(college, 40)).first();
-    if (c) await db.prepare("UPDATE users SET college = ? WHERE id = ?").bind(c.key, id).run();
+    if (c) {
+      await db.prepare("UPDATE users SET college = ? WHERE id = ?").bind(c.key, id).run();
+      collegeKey = c.key;
+    }
   }
   if (inviteCode) {
     const inv = await inviteInfo(db, inviteCode);
@@ -364,7 +368,7 @@ async function signup(req, db) {
   }
   const cookie = await issueToken(db, id);
   return json(
-    { user: { id, username: name, displayName: display, goals: null, hasRecovery: true, isAdmin: false }, recoveryCode: recovery.code },
+    { user: { id, username: name, displayName: display, goals: null, hasRecovery: true, isAdmin: false, college: collegeKey }, recoveryCode: recovery.code },
     201,
     { "set-cookie": cookie }
   );
@@ -1886,9 +1890,9 @@ async function saveDiag(req, db) {
 // ---------- colleges and campus money ----------
 
 async function listColleges(db) {
-  const { results } = await db.prepare("SELECT key, name, card_name, nickname, lat, lon, radius_mi FROM colleges ORDER BY name").all();
+  const { results } = await db.prepare("SELECT key, name, card_name, nickname, lat, lon, radius_mi, note FROM colleges ORDER BY name").all();
   return json({
-    colleges: results.map((c) => ({ key: c.key, name: c.name, cardName: c.card_name, nickname: c.nickname, lat: c.lat, lon: c.lon, radiusMi: c.radius_mi })),
+    colleges: results.map((c) => ({ key: c.key, name: c.name, cardName: c.card_name, nickname: c.nickname, lat: c.lat, lon: c.lon, radiusMi: c.radius_mi, note: c.note || null })),
   });
 }
 

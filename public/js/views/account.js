@@ -193,6 +193,7 @@ export function renderAccount() {
         <select name="college" aria-label="Your college"><option value="">Loading…</option></select>
         <button class="btn ghost">Save</button>
       </div>
+      <p class="small" id="college-note"></p>
       <p class="muted small">Not listed? <button type="button" class="link" data-global="feedback">Tell us your college</button>.</p>
     </form>`
         : ""
@@ -219,7 +220,14 @@ export function renderAccount() {
   if (u)
     loadColleges().then((list) => {
       const sel = $("#college-panel select");
-      if (sel) sel.innerHTML = `<option value="">I don't go to college</option>` + collegeOptions(list, u.college);
+      if (!sel) return;
+      sel.innerHTML = `<option value="">I don't go to college</option>` + collegeOptions(list, u.college);
+      const note = () => {
+        const c = list.find((x) => x.key === sel.value);
+        $("#college-note").textContent = c?.note || "";
+      };
+      sel.onchange = note;
+      note();
     });
 
   if (location.hash.includes("goals")) setTimeout(() => $("#goals")?.scrollIntoView({ behavior: "smooth" }), 50);
