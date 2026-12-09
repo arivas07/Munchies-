@@ -370,3 +370,9 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--car
   .locbar .seg.travel { margin-left: 0; }
   .hours-edit td:first-child { font-size: .85rem; }
 }
+
+/* v5: location help + loading note */
+.loc-error { background: #fff4e5; border: 1px solid #f5c27a; color: #5c3b00; border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+.loc-error p { margin: 4px 0; }
+.loading-note { grid-column: 1 / -1; margin: 0 0 4px; }
+.loc-error .link { color: inherit; }
