@@ -102,7 +102,7 @@ export function fmtTime(mins) {
 
 // Status summary for display + filters.
 export function hoursStatus(week, now = new Date()) {
-  if (!week) return { known: false, open: null, late: null, label: "Hours unknown" };
+  if (!week) return { known: false, open: null, late: null, label: "Hours unknown", minutesLeft: null };
   const cur = openAt(week, now);
   // "Late night" = open at 11:30 PM on the current night (before 5 AM counts as the previous night).
   const night = new Date(now);
@@ -111,12 +111,13 @@ export function hoursStatus(week, now = new Date()) {
   const late = openAt(week, night).open || (now.getHours() < 5 && cur.open);
   const always = week.every((d) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 1440);
   let label;
+  let minutesLeft = null;
   if (always) label = "Open 24 hours";
   else if (cur.open) {
-    const left = cur.closesAt - (now.getHours() * 60 + now.getMinutes());
-    label = left <= 45 ? `Closing soon · ${fmtTime(cur.closesAt)}` : `Open · closes ${fmtTime(cur.closesAt)}`;
+    minutesLeft = cur.closesAt - (now.getHours() * 60 + now.getMinutes());
+    label = minutesLeft <= 45 ? `Closing soon · ${fmtTime(cur.closesAt)}` : `Open · closes ${fmtTime(cur.closesAt)}`;
   } else label = "Closed now";
-  return { known: true, open: cur.open, late: !!late, always, label, closingSoon: label.startsWith("Closing") };
+  return { known: true, open: cur.open, late: !!late, always, label, closingSoon: label.startsWith("Closing"), minutesLeft };
 }
 
 export function weekLines(week) {

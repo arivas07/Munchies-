@@ -1,0 +1,407 @@
+// "Find food" page: location, filters, list / map of nearby places.
+import { fetchNearby, getBrowserLocation, geocode, CATEGORIES, categoryInfo, directionsUrl, applySummary } from "../places.js";
+import { hoursStatus } from "../hours.js";
+import { placeItems, fitsGoals, hasGoals, proteinPerDollar } from "../menus.js";
+import {
+  $, view, esc, money, dollars, save, toast, api, go, state, DEFAULT_FILTERS, pickingBanner, refreshPickingBanner,
+  syncPicks, stopPicking, togglePick, toggleFavorite, catText,
+} from "../core.js";
+import { renderMap, destroyMap } from "../map.js";
+
+const FETCH_RADII = [3, 5, 10, 15];
+const fetchRadiusFor = (d) => FETCH_RADII.find((r) => r >= d) || 15;
+
+// Late-night mode: on automatically from 10 PM to 5 AM unless turned off this visit.
+const isNight = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 5;
+const nightOn = () => isNight() && sessionStorage.getItem("munchies:nightOff") !== "1";
+
+function locationBar() {
+  if (!state.loc) {
+    return `
+      <section class="locate">
+        <h1>Hungry? Let's find food nearby.</h1>
+        <p class="muted">Late-night spots, cheap eats and high-protein picks near you.</p>
+        <div class="locate-actions">
+          <button class="btn" data-action="use-location">📍 Use my location</button>
+          <span class="muted">or</span>
+          <form class="inline-form" data-form="geocode">
+            <input name="q" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
+            <button class="btn ghost">Go</button>
+          </form>
+        </div>
+      </section>`;
+  }
+  return `
+    <div class="locbar">
+      <span>📍 Near <strong>${esc(state.loc.label)}</strong></span>
+      <button class="link" data-action="use-location">Update location</button>
+      <form class="inline-form small" data-form="geocode">
+        <input name="q" placeholder="City or ZIP" aria-label="Search another city or ZIP">
+        <button class="btn small ghost">Go</button>
+      </form>
+    </div>`;
+}
+
+function nightBanner() {
+  if (!nightOn()) return "";
+  return `<div class="night-banner">🌙 <strong>Late-night mode</strong>: showing places open late, 24-hour spots first.
+    <button class="link" data-action="night-off">Turn off</button></div>`;
+}
+
+function activeCount() {
+  const f = state.filters;
+  return (
+    (f.distance !== DEFAULT_FILTERS.distance) + f.prices.length + (f.kind !== "any") + (f.chain !== "any") +
+    f.openNow + f.late + f.macros + f.protein + f.driveThru + f.favs + f.cats.length
+  );
+}
+
+function filtersHtml() {
+  const f = state.filters;
+  const chip = (attr, val, label, on) =>
+    `<button class="chip ${on ? "on" : ""}" data-${attr}="${esc(val)}" aria-pressed="${on}">${label}</button>`;
+  const n = activeCount();
+  return `
+    <section class="filters ${state.filtersOpen ? "expanded" : ""}" aria-label="Filters">
+      <div class="filter-row">
+        <button class="chip toggle-filters" data-action="toggle-filters" aria-expanded="${!!state.filtersOpen}">⚙️ Filters${n ? ` (${n})` : ""}</button>
+        <input type="search" class="search" data-filter="q" placeholder="Search places or food…" value="${esc(f.q)}" aria-label="Search">
+        <label class="sort">Sort
+          <select data-filter="sort">
+            <option value="distance" ${f.sort === "distance" ? "selected" : ""}>Closest</option>
+            <option value="best" ${f.sort === "best" ? "selected" : ""}>⭐ Best for me</option>
+            <option value="price" ${f.sort === "price" ? "selected" : ""}>Cheapest</option>
+            <option value="protein" ${f.sort === "protein" ? "selected" : ""}>Most protein per $</option>
+            <option value="name" ${f.sort === "name" ? "selected" : ""}>A–Z</option>
+          </select>
+        </label>
+      </div>
+      <div class="filter-row">
+        <button class="chip preset" data-action="post-workout">🏋️ Post-workout</button>
+        ${chip("toggle", "openNow", "🟢 Open now", f.openNow)}
+        ${chip("toggle", "late", "🌙 Open late", f.late)}
+        ${chip("toggle", "favs", "❤️ Favorites", f.favs)}
+      </div>
+      <div class="filter-row extra">
+        <label class="range">Within <strong data-out="distance">${f.distance} mi</strong>
+          <input type="range" min="1" max="15" step="1" value="${f.distance}" data-filter="distance" aria-label="Maximum distance in miles">
+        </label>
+        <div class="group" role="group" aria-label="Price">
+          ${[1, 2, 3].map((p) => chip("price", p, dollars(p), f.prices.includes(p))).join("")}
+        </div>
+        <div class="group" role="group" aria-label="Type">
+          ${chip("kind", "fast", "⚡ Fast", f.kind === "fast")}
+          ${chip("kind", "sit", "🪑 Sit-down", f.kind === "sit")}
+        </div>
+        <div class="group" role="group" aria-label="Chain or local">
+          ${chip("chain", "chain", "Chains", f.chain === "chain")}
+          ${chip("chain", "local", "🏠 Local", f.chain === "local")}
+        </div>
+      </div>
+      <div class="filter-row extra">
+        ${chip("toggle", "driveThru", "🚗 Drive-thru", f.driveThru)}
+        ${chip("toggle", "macros", "📊 Has macros", f.macros)}
+        ${chip("toggle", "protein", "💪 30g+ protein", f.protein)}
+        <button class="link" data-action="reset-filters">Reset</button>
+      </div>
+      <div class="filter-row cats extra" role="group" aria-label="Food type">
+        ${CATEGORIES.map((c) => chip("cat", c.key, `${c.emoji} ${c.label}`, f.cats.includes(c.key))).join("")}
+      </div>
+    </section>`;
+}
+
+function bestFitScore(p) {
+  const items = placeItems(p);
+  const fits = items.filter((i) => fitsGoals(i, state.goals));
+  if (fits.length) return 1000 + Math.max(...fits.map(proteinPerDollar));
+  if (items.length) return Math.max(...items.map(proteinPerDollar));
+  return -1;
+}
+
+function applyFilters(list, f) {
+  const now = new Date();
+  const night = nightOn();
+  for (const p of list) p.hours = hoursStatus(p.week, now);
+  let out = list.filter((p) => p.distance <= f.distance);
+  if (f.q) {
+    const q = f.q.toLowerCase();
+    out = out.filter((p) =>
+      [p.name, ...p.cuisines, ...p.categories.map((c) => categoryInfo(c)?.label || ""), ...placeItems(p).map((i) => i.name)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }
+  if (f.prices.length) out = out.filter((p) => f.prices.includes(p.price));
+  if (f.kind !== "any") out = out.filter((p) => p.kind === f.kind);
+  if (f.chain === "chain") out = out.filter((p) => p.chain);
+  if (f.chain === "local") out = out.filter((p) => !p.chain);
+  if (f.openNow) out = out.filter((p) => p.hours.open === true);
+  if (f.late || night) out = out.filter((p) => p.hours.late);
+  if (f.macros) out = out.filter((p) => p.hasMenu);
+  if (f.protein) out = out.filter((p) => p.topProtein && p.topProtein.p >= 30);
+  if (f.driveThru) out = out.filter((p) => p.driveThrough);
+  if (f.favs) out = out.filter((p) => state.favorites.has(p.id));
+  if (f.cats.length) out = out.filter((p) => p.categories.some((c) => f.cats.includes(c)));
+
+  const ppd = (p) => {
+    const items = placeItems(p);
+    return items.length ? Math.max(...items.map(proteinPerDollar)) : -1;
+  };
+  const sorters = {
+    distance: (a, b) => a.distance - b.distance,
+    best: (a, b) => bestFitScore(b) - bestFitScore(a) || a.distance - b.distance,
+    price: (a, b) => a.price - b.price || (a.avgPrice ?? 99) - (b.avgPrice ?? 99) || a.distance - b.distance,
+    protein: (a, b) => ppd(b) - ppd(a) || a.distance - b.distance,
+    name: (a, b) => a.name.localeCompare(b.name),
+  };
+  const sorter = sorters[f.sort] || sorters.distance;
+  // Reported-closed places sink to the bottom; at night, 24-hour places float to the top.
+  return out.sort(
+    (a, b) =>
+      (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b)
+  );
+}
+
+function statusLine(p) {
+  const h = p.hours;
+  if (h.open === true && h.minutesLeft != null && h.minutesLeft <= 60) {
+    if (p.driveMin + 5 >= h.minutesLeft)
+      return `<div class="status closed">⛔ Closes in ${h.minutesLeft} min, ~${p.driveMin} min away. You might not make it.</div>`;
+    return `<div class="status soon">⚠️ Closes in ${h.minutesLeft} min · ~${p.driveMin} min drive</div>`;
+  }
+  const cls = h.open === true ? (h.closingSoon ? "soon" : "open") : h.open === false ? "closed" : "unknown";
+  return `<div class="status ${cls}">${esc(h.label)}</div>`;
+}
+
+function placeCard(p) {
+  const items = placeItems(p);
+  const goalsSet = hasGoals(state.goals);
+  const fitCount = goalsSet ? items.filter((i) => fitsGoals(i, state.goals)).length : 0;
+  let macro;
+  if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
+  else if (p.topProtein)
+    macro = `<div class="macro-hint">💪 ${esc(p.topProtein.name)}: <strong>${Math.round(p.topProtein.p)}g protein</strong> · ${p.topProtein.cal} cal${p.topProtein.price ? ` · ${money(p.topProtein.price)}` : ""}</div>`;
+  else macro = `<div class="macro-hint none">Menu & macros not added yet</div>`;
+  const picked = state.myPicks.has(p.id);
+  const fav = state.favorites.has(p.id);
+  return `
+    <article class="card">
+      <a class="card-main" href="#/place/${esc(p.id)}">
+        <div class="card-top">
+          <h3>${esc(p.name)}</h3>
+          <span class="price" title="${p.priceEstimated ? "Estimated price level" : "Price level"}">${dollars(p.price)}${p.priceEstimated ? "<sup>~</sup>" : ""}</span>
+        </div>
+        <div class="meta">${catText(p.categories)}</div>
+        <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? " · 🚗" : ""}</div>
+        ${statusLine(p)}
+        ${p.closedReports ? `<div class="status closed small">⚠️ Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
+        ${macro}
+      </a>
+      <div class="card-actions">
+        <button class="icon-btn ${fav ? "on" : ""}" data-fav="${esc(p.id)}" aria-label="${fav ? "Remove from favorites" : "Save to favorites"}" title="Favorite">${fav ? "❤️" : "🤍"}</button>
+        <a class="btn small ghost" href="${directionsUrl(p)}" target="_blank" rel="noopener">Directions</a>
+        ${state.picking ? `<button class="btn small ${picked ? "picked" : ""}" data-pick="${esc(p.id)}">${picked ? "✓ Picked" : "+ Pick"}</button>` : ""}
+      </div>
+    </article>`;
+}
+
+function renderResults() {
+  const el = $("#results");
+  if (!el) return;
+  const meta = $("#results-meta");
+  if (state.loading) {
+    meta.innerHTML = "";
+    el.className = "grid";
+    el.innerHTML = Array.from({ length: 6 }, () => `<div class="card skeleton"></div>`).join("");
+    return;
+  }
+  if (state.error) {
+    meta.innerHTML = "";
+    el.className = "grid";
+    el.innerHTML = `<div class="empty"><p>${esc(state.error)}</p><button class="btn" data-action="retry">Try again</button></div>`;
+    return;
+  }
+  const list = applyFilters(state.places, state.filters);
+  const hidden = state.filters.openNow || state.filters.late || nightOn() ? " · places with unknown hours are hidden" : "";
+  const bestHint =
+    state.filters.sort === "best" && !hasGoals(state.goals)
+      ? ` · <a href="#/account">Set your macro goals</a> to use Best for me`
+      : "";
+  meta.innerHTML = `
+    <span>${list.length} place${list.length === 1 ? "" : "s"} within ${state.filters.distance} mi${hidden}${bestHint}</span>
+    <span class="seg" role="group" aria-label="View">
+      <button class="${state.view === "list" ? "on" : ""}" data-viewmode="list">☰ List</button>
+      <button class="${state.view === "map" ? "on" : ""}" data-viewmode="map">🗺️ Map</button>
+    </span>`;
+  if (state.view === "map") {
+    el.className = "map-wrap";
+    if (!$("#map", el)) el.innerHTML = `<div id="map" class="map"></div>`;
+    renderMap($("#map", el), state.loc, list).catch((e) => {
+      el.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`;
+    });
+  } else {
+    destroyMap();
+    el.className = "grid";
+    el.innerHTML = list.length
+      ? list.slice(0, 150).map(placeCard).join("")
+      : `<div class="empty"><p>Nothing matches those filters. Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
+  }
+  refreshPickingBanner();
+}
+
+async function loadSummary(places) {
+  if (!places.length) return;
+  try {
+    const ids = [...places].sort((a, b) => a.distance - b.distance).slice(0, 400).map((p) => p.id);
+    const { places: summary } = await api("/places/summary", { method: "POST", body: { ids } });
+    applySummary(places, summary);
+  } catch {}
+}
+
+export async function loadPlaces(force = false) {
+  if (!state.loc) return;
+  const radius = fetchRadiusFor(state.filters.distance);
+  const key = `${state.loc.lat},${state.loc.lon},${radius}`;
+  if (!force && state.fetchedKey) {
+    const [la, lo, r] = state.fetchedKey.split(",").map(Number);
+    if (la === state.loc.lat && lo === state.loc.lon && r >= radius) return renderResults();
+  }
+  state.loading = true;
+  state.error = null;
+  renderResults();
+  try {
+    const places = await fetchNearby(state.loc, radius);
+    await loadSummary(places);
+    state.places = places;
+    state.fetchedKey = key;
+  } catch (e) {
+    state.error = e.message;
+  }
+  state.loading = false;
+  renderResults();
+}
+
+export function renderDiscover() {
+  view().innerHTML = `
+    ${locationBar()}
+    <div id="picking-slot">${pickingBanner()}</div>
+    ${state.loc ? nightBanner() + filtersHtml() + `<div class="results-meta" id="results-meta"></div><div id="results" class="grid"></div>` : ""}`;
+  bind();
+  if (state.picking) syncPicks().then(renderResults);
+  loadPlaces();
+}
+
+function redrawFilters() {
+  const filters = $(".filters");
+  if (filters) filters.outerHTML = filtersHtml();
+}
+
+let qTimer;
+function bind() {
+  const root = view();
+  root.oninput = (e) => {
+    const t = e.target;
+    if (t.dataset.filter === "q") {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => {
+        state.filters.q = t.value.trim();
+        renderResults();
+      }, 150);
+    }
+    if (t.dataset.filter === "distance") {
+      state.filters.distance = Number(t.value);
+      $("[data-out='distance']").textContent = `${t.value} mi`;
+      save("filters", state.filters);
+      renderResults();
+    }
+  };
+  root.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.filter === "distance") loadPlaces();
+    if (t.dataset.filter === "sort") {
+      state.filters.sort = t.value;
+      save("filters", state.filters);
+      renderResults();
+    }
+  };
+  root.onsubmit = async (e) => {
+    const form = e.target;
+    if (form.dataset.form !== "geocode") return;
+    e.preventDefault();
+    const q = form.q.value.trim();
+    if (!q) return;
+    try {
+      setLocation(await geocode(q));
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+  root.onclick = async (e) => {
+    const t = e.target.closest("button, [data-action]");
+    if (!t) return;
+    const f = state.filters;
+    const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+    const a = t.dataset.action;
+    if (t.dataset.price) f.prices = toggleIn(f.prices, Number(t.dataset.price));
+    else if (t.dataset.kind) f.kind = f.kind === t.dataset.kind ? "any" : t.dataset.kind;
+    else if (t.dataset.chain) f.chain = f.chain === t.dataset.chain ? "any" : t.dataset.chain;
+    else if (t.dataset.toggle) f[t.dataset.toggle] = !f[t.dataset.toggle];
+    else if (t.dataset.cat) f.cats = toggleIn(f.cats, t.dataset.cat);
+    else if (t.dataset.pick) return togglePick(state.places.find((p) => p.id === t.dataset.pick), t);
+    else if (t.dataset.fav) {
+      const place = state.places.find((p) => p.id === t.dataset.fav);
+      try {
+        if (place && (await toggleFavorite(place))) renderResults();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return;
+    } else if (t.dataset.viewmode) {
+      state.view = t.dataset.viewmode;
+      save("view", state.view);
+      return renderResults();
+    } else if (a === "use-location") return useMyLocation(t);
+    else if (a === "toggle-filters") state.filtersOpen = !state.filtersOpen;
+    else if (a === "post-workout") {
+      Object.assign(f, { openNow: true, protein: true, sort: "protein" });
+      toast("🏋️ Post-workout: open now, 30g+ protein, most protein per dollar first");
+    } else if (a === "night-off") {
+      sessionStorage.setItem("munchies:nightOff", "1");
+      return renderDiscover();
+    } else if (a === "reset-filters") {
+      state.filters = { ...DEFAULT_FILTERS };
+      save("filters", state.filters);
+      return renderDiscover();
+    } else if (a === "retry") return loadPlaces(true);
+    else if (a === "stop-picking") {
+      stopPicking();
+      return renderDiscover();
+    } else return;
+    save("filters", f);
+    redrawFilters();
+    renderResults();
+  };
+}
+
+async function useMyLocation(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "Finding you…";
+  try {
+    setLocation(await getBrowserLocation());
+  } catch (e) {
+    toast(e.message + " Type a city or ZIP instead.", "error");
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function setLocation(loc) {
+  state.loc = { lat: +loc.lat.toFixed(4), lon: +loc.lon.toFixed(4), label: loc.label };
+  save("loc", state.loc);
+  state.fetchedKey = null;
+  renderDiscover();
+}
+
+export { go };

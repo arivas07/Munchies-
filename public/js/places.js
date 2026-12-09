@@ -1,6 +1,6 @@
 // Finding nearby food places using OpenStreetMap data (free, no API key).
 import { parseHours, hoursStatus } from "./hours.js";
-import { findChain, avgPrice, bestProteinItem } from "./menus.js";
+import { findChain, avgPrice, bestProteinItem, placeItems } from "./menus.js";
 
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 const CACHE_MIN = 30;
@@ -158,7 +158,7 @@ export function enrich(raw, loc) {
   if (t.price_range) price = Math.min(3, Math.max(1, (t.price_range.match(/\$/g) || []).length || price));
   const week = parseHours(t.opening_hours);
   const distance = loc ? milesBetween(loc, raw) : null;
-  return {
+  const place = {
     id: raw.id,
     name: t.name,
     lat: raw.lat,
@@ -171,8 +171,10 @@ export function enrich(raw, loc) {
     kind,
     price,
     priceEstimated: !t.price_range && !chainData,
-    avgPrice: avgPrice(chainData),
-    topProtein: bestProteinItem(chainData),
+    communityItems: [],
+    closedReports: 0,
+    avgPrice: avgPrice(chainData?.items),
+    topProtein: bestProteinItem(chainData?.items),
     hoursRaw: t.opening_hours || null,
     week,
     hours: hoursStatus(week),
@@ -186,6 +188,26 @@ export function enrich(raw, loc) {
     distance,
     driveMin: distance != null ? driveMinutes(distance) : null,
   };
+  refreshDerived(place);
+  return place;
+}
+
+// Merge community menu items and "closed" reports into places, then refresh derived fields.
+export function applySummary(places, summary) {
+  for (const p of places) {
+    const s = summary[p.id];
+    if (!s) continue;
+    p.communityItems = s.items || [];
+    p.closedReports = s.closedReports || 0;
+    refreshDerived(p);
+  }
+}
+
+export function refreshDerived(p) {
+  const items = placeItems(p);
+  p.topProtein = bestProteinItem(items);
+  p.avgPrice = avgPrice(items);
+  p.hasMenu = items.length > 0;
 }
 
 export const directionsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
