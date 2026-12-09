@@ -1,5 +1,6 @@
 // Shared state and helpers used by every page.
 import { categoryInfo, pickInfo } from "./places.js";
+import { prepareTaste } from "./taste.js";
 
 export const $ = (sel, el = document) => el.querySelector(sel);
 export const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -208,8 +209,9 @@ export function pickingBanner() {
   if (!state.picking) return "";
   return `
     <div class="picking-banner">
-      <div>Picking for <strong>${esc(state.picking.groupName)}</strong>. Tap <strong>+ Pick</strong> on every place you'd go to.
-        <span class="muted">(${state.myPicks.size} picked)</span></div>
+      <div>Picking for <strong>${esc(state.picking.groupName)}</strong>. Swipe right or tap <strong>+ Pick</strong> on every place you'd go to.
+        <span class="muted">(${state.myPicks.size} picked)</span>
+        ${state.groupTaste ? `<div class="small muted">★ Places your group chose and liked before come first. Places it voted down come last.</div>` : ""}</div>
       <div class="row">
         <a class="btn small" href="#/session/${state.picking.sessionId}">Done: see results</a>
         <button class="link" data-action="stop-picking">Stop picking</button>
@@ -224,6 +226,8 @@ export function refreshPickingBanner() {
 
 export function stopPicking() {
   state.picking = null;
+  state.groupTaste = null;
+  state.tasteFor = null;
   save("picking", null);
   state.myPicks = new Set();
 }
@@ -237,6 +241,12 @@ export async function syncPicks() {
     const data = await api(`/sessions/${state.picking.sessionId}`);
     if (data.session.status !== "open") return stopPicking();
     state.myPicks = new Set(data.myPicks.map((p) => p.placeId));
+    // Learn from the group's past sessions so its usual places come first.
+    const gid = data.group?.id;
+    if (gid && state.tasteFor !== gid) {
+      state.tasteFor = gid;
+      state.groupTaste = prepareTaste(await api(`/groups/${gid}/taste`).catch(() => null));
+    }
   } catch {
     stopPicking();
   }

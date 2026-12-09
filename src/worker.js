@@ -127,6 +127,7 @@ async function route(req, env, url) {
     if (c === "kick" && method === "POST") return kickMember(req, db, user, groupId);
     if (c === "new-code" && method === "POST") return newInviteCode(db, user, groupId);
     if (c === "sessions" && method === "POST") return startSession(req, db, user, groupId);
+    if (c === "taste" && method === "GET") return groupTaste(db, user, groupId);
   }
 
   if (a === "sessions" && b) {
@@ -833,6 +834,88 @@ async function groupHistory(db, groupId) {
   const list = [...places.values()].map((p) => ({ ...p, score: p.picks + p.wins * 3 + p.up * 2 - p.down * 3 }));
   list.sort((a, b) => b.score - a.score);
   return { list, pickRows };
+}
+
+// The group's "taste": a score for every place it has dealt with, learned from finished sessions.
+// Winning a vote counts most, then thumbs-up ratings, then picks. Thumbs-down and vetoes count against.
+// Recent sessions count more than old ones (a session from 3 months ago counts half).
+const TASTE_HALF_LIFE_DAYS = 90;
+const TASTE_WEIGHTS = { pick: 1, win: 4, up: 2, down: -6, veto: -2 };
+
+async function groupTaste(db, user, groupId) {
+  await requireMember(db, user.id, groupId);
+  const closed = "SELECT id, closed_at, final_place_id, final_place_name FROM food_sessions WHERE group_id = ? AND status = 'closed'";
+  const [{ results: sessions }, { results: pickRows }, { results: rated }, { results: vetoed }] = await Promise.all([
+    db.prepare(closed + " ORDER BY closed_at DESC LIMIT 200").bind(groupId).all(),
+    db
+      .prepare(`SELECT p.session_id, p.place_id, p.place_name, p.place_info FROM picks p JOIN food_sessions s ON s.id = p.session_id WHERE s.group_id = ? AND s.status = 'closed'`)
+      .bind(groupId)
+      .all(),
+    db
+      .prepare(`SELECT r.session_id, r.place_id, r.value FROM ratings r JOIN food_sessions s ON s.id = r.session_id WHERE s.group_id = ? AND s.status = 'closed'`)
+      .bind(groupId)
+      .all(),
+    db
+      .prepare(`SELECT v.session_id, v.place_id, v.place_name FROM vetoes v JOIN food_sessions s ON s.id = v.session_id WHERE s.group_id = ? AND s.status = 'closed'`)
+      .bind(groupId)
+      .all(),
+  ]);
+  const when = new Map(sessions.map((x) => [x.id, x.closed_at || now()]));
+  const weight = (sessionId) => {
+    const at = when.get(sessionId);
+    if (at == null) return 0;
+    return Math.pow(0.5, (now() - at) / 86400000 / TASTE_HALF_LIFE_DAYS);
+  };
+  const places = new Map();
+  const cats = {};
+  const get = (id, name) => {
+    if (!places.has(id)) places.set(id, { placeId: id, name, cats: [], score: 0, picks: 0, wins: 0, up: 0, down: 0, vetoes: 0, lastAt: 0 });
+    const p = places.get(id);
+    if (!p.name && name) p.name = name;
+    return p;
+  };
+  const add = (p, kind, sessionId) => {
+    const w = weight(sessionId) * TASTE_WEIGHTS[kind];
+    p.score += w;
+    p.lastAt = Math.max(p.lastAt, when.get(sessionId) || 0);
+    for (const c of p.cats) cats[c] = (cats[c] || 0) + w;
+  };
+  for (const r of pickRows) {
+    const p = get(r.place_id, r.place_name);
+    if (!p.cats.length) p.cats = (parseJson(r.place_info)?.cats || []).slice(0, 4);
+  }
+  for (const r of pickRows) {
+    const p = get(r.place_id, r.place_name);
+    p.picks++;
+    add(p, "pick", r.session_id);
+  }
+  for (const x of sessions) {
+    if (!x.final_place_id) continue;
+    const p = get(x.final_place_id, x.final_place_name);
+    p.wins++;
+    add(p, "win", x.id);
+  }
+  for (const r of rated) {
+    const p = get(r.place_id, null);
+    if (r.value > 0) {
+      p.up++;
+      add(p, "up", r.session_id);
+    } else if (r.value < 0) {
+      p.down++;
+      add(p, "down", r.session_id);
+    }
+  }
+  for (const r of vetoed) {
+    const p = get(r.place_id, r.place_name);
+    p.vetoes++;
+    add(p, "veto", r.session_id);
+  }
+  const list = [...places.values()]
+    .filter((p) => p.name)
+    .map((p) => ({ ...p, score: Math.round(p.score * 100) / 100 }))
+    .sort((a, b) => b.score - a.score);
+  for (const k of Object.keys(cats)) cats[k] = Math.round(cats[k] * 100) / 100;
+  return json({ sessions: sessions.length, places: list.slice(0, 300), cats });
 }
 
 function groupStats(members, history, sessionCounts) {
