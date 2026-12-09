@@ -86,6 +86,15 @@ export function milesBetween(a, b) {
 
 // Rough drive time: roads are ~1.3x the straight line, ~25 mph average in town, +2 min to park.
 export const driveMinutes = (miles) => Math.max(2, Math.round((miles * 1.3) / 25 * 60 + 2));
+// Rough walking time: paths are ~1.25x the straight line, at 3 mph.
+export const walkMinutes = (miles) => Math.max(1, Math.round((miles * 1.25) / 3 * 60));
+
+export const DIETS = [
+  { key: "vegetarian", label: "🌱 Vegetarian" },
+  { key: "vegan", label: "🌿 Vegan" },
+  { key: "halal", label: "Halal" },
+  { key: "glutenfree", label: "🌾 Gluten-free" },
+];
 
 // ---------- Overpass ----------
 
@@ -173,7 +182,7 @@ function slim(el) {
   const t = el.tags || {};
   if (lat == null || !t.name) return null;
   const keep = {};
-  for (const k of ["name", "amenity", "shop", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "payment:cash", "price_range"]) {
+  for (const k of ["name", "amenity", "shop", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "diet:halal", "diet:gluten_free", "payment:cash", "price_range"]) {
     if (t[k]) keep[k] = t[k];
   }
   return { id: el.type[0] + el.id, lat, lon, tags: keep };
@@ -231,18 +240,45 @@ export function enrich(raw, loc) {
     vegFriendly: ["yes", "only"].includes(t["diet:vegetarian"]) || ["yes", "only"].includes(t["diet:vegan"]),
     distance,
     driveMin: distance != null ? driveMinutes(distance) : null,
+    walkMin: distance != null ? walkMinutes(distance) : null,
+    hoursSource: t.opening_hours ? "map" : null,
+    diets: dietsFor(t, cuisines, chainData),
   };
   refreshDerived(place);
   return place;
 }
 
-// Merge community menu items and "closed" reports into places, then refresh derived fields.
+// Which diets a place has options for, from map tags, its food type, its name and known chains.
+function dietsFor(t, cuisines, chainData) {
+  const yes = (v) => ["yes", "only", "limited"].includes(v);
+  const out = new Set(chainData?.diets || []);
+  const name = (t.name || "").toLowerCase();
+  if (yes(t["diet:vegan"]) || cuisines.includes("vegan") || /\bvegan\b/.test(name)) out.add("vegan");
+  if (out.has("vegan") || yes(t["diet:vegetarian"]) || /\b(vegetarian|veggie)\b/.test(name) ||
+      cuisines.some((c) => ["vegetarian", "indian", "falafel", "pizza", "salad"].includes(c))) out.add("vegetarian");
+  if (["yes", "only"].includes(t["diet:halal"]) || cuisines.includes("halal") || /\bhalal\b/.test(name)) out.add("halal");
+  if (yes(t["diet:gluten_free"]) || /gluten.?free/.test(name)) out.add("glutenfree");
+  return [...out];
+}
+
+// Use hours someone added on Munchies (they also fix wrong hours from the map).
+export function applyCommunityHours(p, hours) {
+  const week = hours && parseHours(hours);
+  if (!week) return;
+  p.hoursRaw = hours;
+  p.week = week;
+  p.hoursSource = "community";
+  p.hours = hoursStatus(week);
+}
+
+// Merge community menu items, hours and "closed" reports into places, then refresh derived fields.
 export function applySummary(places, summary) {
   for (const p of places) {
     const s = summary[p.id];
     if (!s) continue;
     p.communityItems = s.items || [];
     p.closedReports = s.closedReports || 0;
+    applyCommunityHours(p, s.hours);
     refreshDerived(p);
   }
 }

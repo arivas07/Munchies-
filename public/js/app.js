@@ -6,6 +6,9 @@ import { renderGroups, renderGroup, renderJoin } from "./views/groups.js";
 import { renderSession } from "./views/session.js";
 import { renderLogin, renderReset, renderAccount } from "./views/account.js";
 import { renderTracker } from "./views/tracker.js";
+import { renderAdmin } from "./views/admin.js";
+import { renderWelcome, showTour } from "./views/welcome.js";
+import { feedbackModal } from "./core.js";
 import { startActivityChecks, stopActivityChecks, activityOn } from "./notify.js";
 
 async function loadUser() {
@@ -25,12 +28,22 @@ function renderHeader() {
     <a href="#/" class="${is("", "place")}">Find food</a>
     <a href="#/groups" class="${is("groups", "group", "session")} groups-link">Groups</a>
     <a href="#/tracker" class="${is("tracker")}">Tracker</a>
+    ${state.user?.isAdmin ? `<a href="#/admin" class="${is("admin")}" title="Admin">🛠️</a>` : ""}
     ${
       state.user
         ? `<a href="#/account" class="${is("account")}" title="Account">👤 <span class="who">${state.user.displayName.replace(/[<>&"]/g, "")}</span></a>`
         : `<a href="#/account" class="${is("account")}" title="Settings">⚙️</a><a class="btn small" href="#/login">Log in</a>`
     }`;
 }
+
+// Footer and account-page buttons: feedback and the walkthrough.
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-global]");
+  if (!t) return;
+  e.preventDefault();
+  if (t.dataset.global === "feedback") feedbackModal();
+  if (t.dataset.global === "tour") showTour({ force: true });
+});
 
 document.addEventListener("click", async (e) => {
   if (!e.target.closest("[data-action='logout']")) return;
@@ -60,6 +73,12 @@ function render() {
       return renderPlace(decodeURIComponent(arg || ""));
     case "login":
       return renderLogin();
+    case "signup":
+      return renderLogin("signup");
+    case "admin":
+      return renderAdmin();
+    case "welcome":
+      return renderWelcome(decodeURIComponent(arg || ""));
     case "reset":
       return renderReset();
     case "account":
@@ -92,4 +111,10 @@ if ("serviceWorker" in navigator) {
 }
 
 window.addEventListener("hashchange", render);
-loadUser().then(render);
+loadUser()
+  .then(render)
+  .then(() => {
+    // First visit on this device: show the walkthrough (invite and group links show their own pages first).
+    const page = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+    if (["", "place", "groups", "tracker", "account"].includes(page)) showTour();
+  });

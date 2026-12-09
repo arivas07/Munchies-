@@ -700,7 +700,14 @@ for (const c of CHAINS) c.driveThru = DRIVE_THRU.includes(c.key);
 const HEALTHY_CHAINS = ["chipotle", "qdoba", "cava", "sweetgreen", "pandaexpress", "subway", "chickfila", "tacobell", "panera", "starbucks", "jerseymikes"];
 // Typical price of one person's meal where the menu is priced per slice or per piece.
 const MEAL_PRICE = { dominos: 10, pizzahut: 10, papajohns: 9, littlecaesars: 6, caseys: 8, insomniacookies: 7, dunkin: 6 };
+// Chains with dependable options for each diet (not every item; always check allergens with the store).
+const DIET_CHAINS = {
+  vegetarian: ["tacobell", "chipotle", "qdoba", "cava", "sweetgreen", "subway", "pandaexpress", "panera", "starbucks", "dominos", "pizzahut", "papajohns", "littlecaesars", "caseys", "fiveguys", "jerseymikes", "jimmyjohns", "dunkin", "ihop", "dennys", "wafflehouse", "insomniacookies", "deltaco", "wawa", "sheetz", "burgerking"],
+  vegan: ["chipotle", "qdoba", "cava", "sweetgreen", "tacobell"],
+  glutenfree: ["chipotle", "qdoba", "cava", "sweetgreen", "chickfila", "fiveguys", "innout"],
+};
 for (const c of CHAINS) {
+  c.diets = Object.keys(DIET_CHAINS).filter((d) => DIET_CHAINS[d].includes(c.key));
   c.healthy = HEALTHY_CHAINS.includes(c.key);
   if (MEAL_PRICE[c.key]) c.mealPrice = MEAL_PRICE[c.key];
 }

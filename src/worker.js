@@ -29,6 +29,14 @@ const now = () => Date.now();
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (/^\/(j|p|i)\/[^/]+\/?$/.test(url.pathname) && request.method === "GET") {
+      try {
+        return await shareRoute(request, env, url);
+      } catch (err) {
+        console.error(err);
+        return Response.redirect(url.origin + "/", 302);
+      }
+    }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       return await route(request, env, url);
@@ -62,6 +70,12 @@ async function route(req, env, url) {
   const user = await currentUser(req, db);
   if (method === "GET" && a === "me") return json({ user: user ? publicUser(user, true) : null });
   if (a === "places" && b === "summary" && method === "POST") return placesSummary(req, db);
+  if (a === "feedback" && !b && method === "POST") return sendFeedback(req, db, user);
+  if (a === "invites" && b && method === "GET") {
+    const inv = await inviteInfo(db, b);
+    if (!inv) throw new HttpError(404, "That invite link isn't valid anymore.");
+    return json({ invite: { code: inv.code, by: inv.by_name } });
+  }
   if (a === "places" && b && !c && method === "GET") return getPlace(db, user, placeId(b));
 
   // Everything below needs an account
@@ -79,7 +93,14 @@ async function route(req, env, url) {
     if (b && method === "DELETE") return removeFavorite(db, user, placeId(b));
   }
 
+  if (a === "admin") {
+    requireAdmin(user);
+    return adminAction(req, db, user, method, parts, url);
+  }
+
   if (a === "places" && b) {
+    if (c === "hours" && method === "POST") return addHours(req, db, user, placeId(b));
+    if (c === "votes" && method === "POST") return vote(req, db, user, placeId(b));
     if (c === "items" && method === "POST") return addMenuItem(req, db, user, placeId(b));
     if (c === "reports" && method === "POST") return addReport(req, db, user, placeId(b));
   }
@@ -255,7 +276,7 @@ const publicUser = (u, withGoals = false) => ({
   id: u.id,
   username: u.username,
   displayName: u.display_name,
-  ...(withGoals ? { goals: parseJson(u.goals), hasRecovery: Boolean(u.recovery_hash) } : {}),
+  ...(withGoals ? { goals: parseJson(u.goals), hasRecovery: Boolean(u.recovery_hash), isAdmin: Boolean(u.is_admin) } : {}),
 });
 
 // Login rate limiting: too many failed tries for a username or from one network locks it for 15 minutes.
@@ -300,7 +321,7 @@ function checkPassword(password) {
 }
 
 async function signup(req, db) {
-  const { username, password, displayName } = await body(req);
+  const { username, password, displayName, inviteCode } = await body(req);
   const name = str(username, 40);
   if (!/^[a-zA-Z0-9_.]{3,20}$/.test(name))
     throw new HttpError(400, "Username must be 3–20 letters, numbers, dots or underscores.");
@@ -317,9 +338,13 @@ async function signup(req, db) {
     .bind(name, display, hash, salt, now(), recovery.hash)
     .run();
   const id = res.meta.last_row_id;
+  if (inviteCode) {
+    const inv = await inviteInfo(db, inviteCode);
+    if (inv) await db.prepare("UPDATE users SET invite_code = ? WHERE id = ?").bind(inv.code, id).run();
+  }
   const cookie = await issueToken(db, id);
   return json(
-    { user: { id, username: name, displayName: display, goals: null, hasRecovery: true }, recoveryCode: recovery.code },
+    { user: { id, username: name, displayName: display, goals: null, hasRecovery: true, isAdmin: false }, recoveryCode: recovery.code },
     201,
     { "set-cookie": cookie }
   );
@@ -478,7 +503,9 @@ async function getPlace(db, user, pid) {
     const f = await db.prepare("SELECT * FROM favorites WHERE user_id = ? AND place_id = ?").bind(user.id, pid).first();
     if (f) favorite = { usual: f.usual };
   }
-  return json({ items: results.map((r) => itemOut(r, user?.id)), reports, favorite });
+  const h = await communityHours(db, pid);
+  const hours = h ? { hours: h.hours, by: h.display_name, at: h.created_at, mine: user?.id === h.user_id } : null;
+  return json({ items: results.map((r) => itemOut(r, user?.id)), reports, favorite, hours, votes: await placeVotes(db, pid, user?.id) });
 }
 
 // Community items + "closed" reports for a batch of places (used by the results list).
@@ -506,6 +533,14 @@ async function placesSummary(req, db) {
     for (const r of reps) {
       out[r.place_id] ||= { items: [], closedReports: 0 };
       out[r.place_id].closedReports = r.n;
+    }
+    const { results: hrs } = await db
+      .prepare(`SELECT place_id, hours FROM place_hours WHERE place_id IN (${marks}) ORDER BY created_at DESC`)
+      .bind(...chunk)
+      .all();
+    for (const r of hrs) {
+      out[r.place_id] ||= { items: [], closedReports: 0 };
+      out[r.place_id].hours ??= r.hours; // newest first
     }
   }
   return json({ places: out });
@@ -987,7 +1022,7 @@ async function getSession(db, user, sessionId) {
   const myRating = st.ratingRows.find((r) => r.user_id === user.id);
   return json({
     session: sessionSummary(session),
-    group: { id: group.id, name: group.name },
+    group: { id: group.id, name: group.name, inviteCode: group.invite_code },
     members: st.members.map((m) => ({ ...m, picked: st.pickers.has(m.id) })),
     myPicks: st.picks
       .filter((p) => p.user_id === user.id)
@@ -1129,4 +1164,279 @@ async function rate(req, db, user, sessionId) {
       .run();
   else throw new HttpError(400, "Bad rating.");
   return json({ ok: true });
+}
+
+// ---------- community hours ----------
+
+// Hours in the simple OpenStreetMap style the site writes, e.g. "Mo-Fr 10:00-22:00; Sa 11:00-02:00; Su off" or "24/7".
+const DAYS = "(?:Mo|Tu|We|Th|Fr|Sa|Su)";
+const SPAN = "(?:[01]\\d|2[0-4]):[0-5]\\d-(?:[01]\\d|2[0-4]):[0-5]\\d";
+const HOURS_RULE_RE = new RegExp(`^${DAYS}(?:-${DAYS})?(?:,${DAYS}(?:-${DAYS})?)* (?:off|${SPAN}(?:,${SPAN})*)$`);
+
+function cleanHours(v) {
+  const s = str(v, 300);
+  if (s === "24/7") return s;
+  const rules = s.split(/;\s*/).filter(Boolean);
+  if (!rules.length || rules.length > 7 || !rules.every((r) => HOURS_RULE_RE.test(r))) throw new HttpError(400, "Those hours don't look right.");
+  return rules.join("; ");
+}
+
+async function communityHours(db, pid) {
+  return db
+    .prepare(
+      `SELECT h.hours, h.created_at, h.user_id, u.display_name FROM place_hours h JOIN users u ON u.id = h.user_id
+       WHERE h.place_id = ? ORDER BY h.created_at DESC LIMIT 1`
+    )
+    .bind(pid)
+    .first();
+}
+
+async function addHours(req, db, user, pid) {
+  const b = await body(req);
+  const hours = cleanHours(b.hours);
+  const placeName = str(b.placeName, 100) || "Unknown place";
+  await db
+    .prepare(
+      `INSERT INTO place_hours (place_id, place_name, hours, user_id, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(place_id, user_id) DO UPDATE SET hours = excluded.hours, place_name = excluded.place_name, created_at = excluded.created_at`
+    )
+    .bind(pid, placeName, hours, user.id, now())
+    .run();
+  // New hours replace the old ones, so earlier "are these right?" votes no longer apply.
+  await db.prepare("DELETE FROM votes WHERE place_id = ? AND item = 'hours'").bind(pid).run();
+  return json({ hours });
+}
+
+// ---------- "still accurate?" votes ----------
+
+async function placeVotes(db, pid, userId) {
+  const { results } = await db
+    .prepare(
+      `SELECT item, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(CASE WHEN user_id = ? THEN value END) AS mine
+       FROM votes WHERE place_id = ? GROUP BY item`
+    )
+    .bind(userId ?? -1, pid)
+    .all();
+  return Object.fromEntries(results.map((r) => [r.item, { up: r.up, down: r.down, mine: r.mine ?? 0 }]));
+}
+
+async function vote(req, db, user, pid) {
+  const b = await body(req);
+  const item = str(b.item, 100);
+  if (!item) throw new HttpError(400, "What are you voting on?");
+  const value = Number(b.value);
+  if (![1, -1, 0].includes(value)) throw new HttpError(400, "Vote must be 1, -1 or 0.");
+  if (value === 0) {
+    await db.prepare("DELETE FROM votes WHERE place_id = ? AND item = ? AND user_id = ?").bind(pid, item, user.id).run();
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO votes (place_id, item, place_name, user_id, value, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(place_id, item, user_id) DO UPDATE SET value = excluded.value, created_at = excluded.created_at`
+      )
+      .bind(pid, item, str(b.placeName, 100) || "Unknown place", user.id, value, now())
+      .run();
+  }
+  return json({ votes: await placeVotes(db, pid, user.id) });
+}
+
+// ---------- feedback + site invites ----------
+
+async function sendFeedback(req, db, user) {
+  const ip = req.headers.get("cf-connecting-ip") || "unknown";
+  const keys = [{ key: "fb:" + ip, limit: 10 }];
+  await checkAttempts(db, keys);
+  const b = await body(req);
+  const message = str(b.message, 2000);
+  if (message.length < 2) throw new HttpError(400, "Write a little feedback first.");
+  const rating = b.rating ? num(b.rating, { min: 1, max: 5, label: "Rating", int: true }) : null;
+  await db
+    .prepare("INSERT INTO feedback (user_id, rating, message, page, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(user?.id ?? null, rating, message, str(b.page, 100) || null, now())
+    .run();
+  await recordFailure(db, keys); // counts toward the limit of 10 messages per 15 minutes
+  return json({ ok: true }, 201);
+}
+
+async function inviteInfo(db, code) {
+  return db
+    .prepare("SELECT i.code, i.label, u.display_name AS by_name FROM site_invites i JOIN users u ON u.id = i.created_by WHERE i.code = ?")
+    .bind(str(code, 16).toUpperCase())
+    .first();
+}
+
+// ---------- admin ----------
+
+function requireAdmin(user) {
+  if (!user?.is_admin) throw new HttpError(403, "Only the admin can see this.");
+}
+
+async function adminOverview(db) {
+  const week = now() - 7 * 86400000;
+  const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
+  const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+  const [users, newUsers, groups, sessions, sessionsWeek, logs, active, items, feedbackCount] = await Promise.all([
+    one("SELECT COUNT(*) AS n FROM users"),
+    one("SELECT COUNT(*) AS n FROM users WHERE created_at > ?", week),
+    one("SELECT COUNT(*) AS n FROM groups"),
+    one("SELECT COUNT(*) AS n FROM food_sessions"),
+    one("SELECT COUNT(*) AS n FROM food_sessions WHERE created_at > ?", week),
+    one("SELECT COUNT(*) AS n FROM food_log WHERE created_at > ?", week),
+    // Active = did anything in the last 7 days (picked, logged food, added items or hours, voted, started a session)
+    Promise.all(
+      [["picks", "user_id"], ["food_log", "user_id"], ["menu_items", "added_by"], ["votes", "user_id"], ["place_hours", "user_id"], ["food_sessions", "created_by"]].map(
+        ([table, col]) => all(`SELECT DISTINCT ${col} AS u FROM ${table} WHERE created_at > ?`, week)
+      )
+    ).then((lists) => ({ n: new Set(lists.flat().map((r) => r.u)).size })),
+    one("SELECT COUNT(*) AS n FROM menu_items"),
+    one("SELECT COUNT(*) AS n FROM feedback"),
+  ]);
+  return json({
+    stats: {
+      users: users.n, newUsers: newUsers.n, activeUsers: active.n, groups: groups.n,
+      sessions: sessions.n, sessionsWeek: sessionsWeek.n, logsWeek: logs.n, menuItems: items.n, feedback: feedbackCount.n,
+    },
+    feedback: await all(
+      `SELECT f.id, f.rating, f.message, f.page, f.created_at, u.display_name AS by_name, u.username FROM feedback f
+       LEFT JOIN users u ON u.id = f.user_id ORDER BY f.created_at DESC LIMIT 100`
+    ),
+    reports: await all(
+      `SELECT r.id, r.place_id, r.place_name, r.kind, r.note, r.created_at, u.display_name AS by_name FROM reports r
+       JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 100`
+    ),
+    items: await all(
+      `SELECT m.id, m.place_id, m.place_name, m.name, m.cal, m.p, m.c, m.f, m.price, m.created_at, u.display_name AS by_name
+       FROM menu_items m JOIN users u ON u.id = m.added_by ORDER BY m.created_at DESC LIMIT 100`
+    ),
+    hours: await all(
+      `SELECT h.id, h.place_id, h.place_name, h.hours, h.created_at, u.display_name AS by_name FROM place_hours h
+       JOIN users u ON u.id = h.user_id ORDER BY h.created_at DESC LIMIT 100`
+    ),
+    flagged: await all(
+      `SELECT place_id, place_name, item, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(created_at) AS last FROM votes
+       GROUP BY place_id, item HAVING down >= 2 AND down > up ORDER BY last DESC LIMIT 100`
+    ),
+    invites: await all(
+      `SELECT i.code, i.label, i.created_at, (SELECT COUNT(*) FROM users u WHERE u.invite_code = i.code) AS signups
+       FROM site_invites i ORDER BY i.created_at DESC`
+    ),
+    users: await all(
+      `SELECT u.id, u.username, u.display_name, u.created_at, u.is_admin, u.invite_code,
+         (SELECT COUNT(*) FROM group_members g WHERE g.user_id = u.id) AS groups
+       FROM users u ORDER BY u.created_at DESC LIMIT 200`
+    ),
+  });
+}
+
+async function adminAction(req, db, admin, method, parts, url) {
+  const [, kind, id] = parts;
+  if (method === "GET" && !kind) return adminOverview(db);
+  if (method === "POST" && kind === "invites") {
+    const label = str((await body(req)).label, 60) || null;
+    let code;
+    for (let i = 0; i < 10; i++) {
+      code = randomCode(6);
+      if (!(await db.prepare("SELECT 1 FROM site_invites WHERE code = ?").bind(code).first())) break;
+    }
+    await db.prepare("INSERT INTO site_invites (code, label, created_by, created_at) VALUES (?, ?, ?, ?)").bind(code, label, admin.id, now()).run();
+    return json({ code }, 201);
+  }
+  if (method === "DELETE") {
+    const tables = { items: "menu_items", reports: "reports", hours: "place_hours", feedback: "feedback" };
+    if (tables[kind]) {
+      await db.prepare(`DELETE FROM ${tables[kind]} WHERE id = ?`).bind(toId(id)).run();
+      return json({ ok: true });
+    }
+    if (kind === "invites") {
+      await db.prepare("DELETE FROM site_invites WHERE code = ?").bind(str(id, 16)).run();
+      return json({ ok: true });
+    }
+    if (kind === "votes") {
+      await db.prepare("DELETE FROM votes WHERE place_id = ? AND item = ?").bind(placeId(url.searchParams.get("place")), str(url.searchParams.get("item"), 100)).run();
+      return json({ ok: true });
+    }
+  }
+  throw new HttpError(404, "Not found.");
+}
+
+// ---------- share pages (link previews) ----------
+// Group chats can't see the part of a link after "#", so shared links use these short paths instead.
+// Each one answers with preview tags (title, description, picture) and then sends the visitor on to the app.
+
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function sharePage(url, { title, description, target }) {
+  const t = escHtml(title);
+  const d = escHtml(description);
+  const to = escHtml(target);
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${t}</title>
+<meta name="description" content="${d}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Munchies">
+<meta property="og:title" content="${t}">
+<meta property="og:description" content="${d}">
+<meta property="og:url" content="${escHtml(url.href)}">
+<meta property="og:image" content="${url.origin}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ff7a45">
+<meta http-equiv="refresh" content="0; url=${to}">
+<script>location.replace(${JSON.stringify(target).replace(/</g, "\\u003c")})</script>
+</head><body style="background:#141118;color:#f4efe9;font-family:system-ui;padding:40px;text-align:center">
+<p>Opening Munchies… <a style="color:#ff7a45" href="${to}">Tap here if nothing happens</a>.</p></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
+}
+
+async function shareRoute(req, env, url) {
+  const [, kind, id] = url.pathname.split("/").map(safeDecode);
+  const db = env.DB;
+  if (kind === "j" && id) {
+    const code = str(id, 12).toUpperCase();
+    const group = await db
+      .prepare("SELECT g.id, g.name, u.display_name AS owner FROM groups g JOIN users u ON u.id = g.owner_id WHERE g.invite_code = ?")
+      .bind(code)
+      .first();
+    if (!group) return sharePage(url, { title: "Munchies 🍔", description: "Late-night food near you, with prices and macros.", target: "/#/" });
+    const sid = Number(url.searchParams.get("s"));
+    const target = `/#/join/${encodeURIComponent(code)}${Number.isInteger(sid) && sid > 0 ? `?s=${sid}` : ""}`;
+    if (Number.isInteger(sid) && sid > 0) {
+      const s = await db
+        .prepare(
+          `SELECT s.closed_at, u.display_name AS by_name, (SELECT COUNT(DISTINCT user_id) FROM picks WHERE session_id = s.id) AS pickers
+           FROM food_sessions s JOIN users u ON u.id = s.created_by WHERE s.id = ? AND s.group_id = ?`
+        )
+        .bind(sid, group.id)
+        .first();
+      if (s)
+        return sharePage(url, {
+          title: s.closed_at ? `🍔 ${group.name} picked a place` : `🍔 ${s.by_name} wants food: vote now`,
+          description: s.closed_at
+            ? `See where ${group.name} decided to eat on Munchies.`
+            : `Session in ${group.name}. ${s.pickers ? `${s.pickers} ${s.pickers === 1 ? "person has" : "people have"} picked so far. ` : ""}Tap to add your picks.`,
+          target,
+        });
+    }
+    return sharePage(url, {
+      title: `Join ${group.name} on Munchies 🍔`,
+      description: `${group.owner} invited you to vote on late-night food together: pick places, see what everyone wants, and decide fast.`,
+      target,
+    });
+  }
+  if (kind === "p" && id && PLACE_ID_RE.test(id)) {
+    const name = str(url.searchParams.get("n"), 80) || "A place to eat";
+    return sharePage(url, { title: `${name} · Munchies`, description: "Menu, macros, prices, hours and directions on Munchies.", target: `/#/place/${id}` });
+  }
+  if (kind === "i" && id) {
+    const inv = await inviteInfo(db, id);
+    if (inv)
+      return sharePage(url, {
+        title: `${inv.by_name} invited you to try Munchies 🍔`,
+        description: "Find cheap late-night food near you, see macros, and vote with friends on where to eat. Try it and share your feedback!",
+        target: `/#/welcome/${encodeURIComponent(inv.code)}`,
+      });
+  }
+  return sharePage(url, { title: "Munchies 🍔", description: "Late-night food near you, with prices and macros.", target: "/#/" });
 }
