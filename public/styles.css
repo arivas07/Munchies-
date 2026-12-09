@@ -312,3 +312,13 @@ body.groups-live .groups-link::after { content: ""; display: inline-block; width
   .icon-btn { width: 2rem; height: 2rem; }
   .tray summary { font-size: .9rem; }
 }
+
+/* v3: places without listed hours, "missing a place" link */
+.maybe { grid-column: 1 / -1; margin-top: 8px; border: 1px dashed var(--line, #3a3340); border-radius: 14px; padding: 12px 14px; }
+.maybe > summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.maybe > summary::-webkit-details-marker { display: none; }
+.maybe > summary::before { content: "▸"; transition: transform 0.15s; }
+.maybe[open] > summary::before { transform: rotate(90deg); }
+.maybe > .grid { margin-top: 12px; }
+.maybe .card { opacity: 0.92; }
+.missing-link { grid-column: 1 / -1; text-align: center; margin: 10px 0 0; }

@@ -58,7 +58,7 @@ function draw() {
       <div>
         <h1>${esc(place.name)}</h1>
         <div class="meta">${catText(place.categories)} · ${dollars(place.price)}${place.priceEstimated ? " (est.)" : ""}</div>
-        <div class="meta">${place.kind === "sit" ? "🪑 Sit-down" : "⚡ Fast food"} · ${place.chain ? "Chain" : "🏠 Local"}${place.driveThrough ? " · 🚗 Drive-thru" : ""}${place.delivery ? " · 🛵 Delivery" : ""}${place.vegFriendly ? " · 🌱 Veg-friendly" : ""}</div>
+        <div class="meta">${place.kind === "sit" ? "🪑 Sit-down" : "⚡ Fast food"} · ${place.chain ? "Chain" : "🏠 Local"}${place.driveThrough ? (place.driveThruLikely ? " · 🚗 Usually has a drive-thru" : " · 🚗 Drive-thru") : ""}${place.delivery ? " · 🛵 Delivery" : ""}${place.vegFriendly ? " · 🌱 Veg-friendly" : ""}</div>
         ${place.distance != null ? `<div class="meta">${place.distance.toFixed(1)} mi away · ~${place.driveMin} min drive</div>` : ""}
         ${place.address ? `<div class="meta">${esc(place.address)}</div>` : ""}
         <div class="status ${statusClass}">${esc(h.label)}${

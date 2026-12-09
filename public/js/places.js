@@ -2,6 +2,9 @@
 import { parseHours, hoursStatus } from "./hours.js";
 import { findChain, avgPrice, bestProteinItem, placeItems } from "./menus.js";
 
+// Gas stations / 24-hour stores with real hot food, which matter late at night.
+const STORE_BRANDS = "7-Eleven|Wawa|Sheetz|QuikTrip|QT|Casey's|Casey's General Store|Kwik Trip|Royal Farms|Buc-ee's";
+
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 const CACHE_MIN = 30;
 
@@ -9,19 +12,39 @@ const CACHE_MIN = 30;
 export const CATEGORIES = [
   { key: "burger", label: "Burgers", emoji: "🍔", match: ["burger", "hamburger"] },
   { key: "pizza", label: "Pizza", emoji: "🍕", match: ["pizza"] },
-  { key: "mexican", label: "Mexican", emoji: "🌮", match: ["mexican", "tex-mex", "taco", "tacos", "burrito"] },
+  { key: "mexican", label: "Mexican & Latin", emoji: "🌮", match: ["mexican", "tex-mex", "taco", "tacos", "burrito", "latin_american", "peruvian", "cuban", "caribbean", "salvadoran", "colombian", "venezuelan", "brazilian", "arepa", "empanada", "puerto_rican", "dominican"] },
   { key: "chicken", label: "Chicken & wings", emoji: "🍗", match: ["chicken", "fried_chicken", "wings", "chicken_wings"] },
-  { key: "sandwich", label: "Sandwiches", emoji: "🥪", match: ["sandwich", "sub", "deli", "bagel"] },
-  { key: "asian", label: "Asian", emoji: "🥡", match: ["chinese", "japanese", "sushi", "ramen", "noodle", "thai", "vietnamese", "pho", "korean", "asian", "poke", "dumpling", "bubble_tea", "filipino"] },
+  { key: "sandwich", label: "Sandwiches", emoji: "🥪", match: ["sandwich", "sub", "deli", "bagel", "hoagie", "cheesesteak", "wrap"] },
+  { key: "asian", label: "Asian", emoji: "🥡", match: ["chinese", "japanese", "sushi", "ramen", "noodle", "thai", "vietnamese", "pho", "korean", "asian", "poke", "dumpling", "bubble_tea", "filipino", "hawaiian", "indonesian", "malaysian", "mongolian", "taiwanese", "hot_pot", "teriyaki", "hibachi"] },
   { key: "indian", label: "Indian", emoji: "🍛", match: ["indian", "pakistani", "nepalese", "curry"] },
-  { key: "mediterranean", label: "Mediterranean", emoji: "🥙", match: ["mediterranean", "greek", "kebab", "middle_eastern", "lebanese", "turkish", "falafel", "shawarma", "gyro"] },
-  { key: "american", label: "American", emoji: "🍽️", match: ["american", "diner", "steak_house", "bbq", "barbecue", "regional", "southern", "soul_food"] },
+  { key: "mediterranean", label: "Mediterranean", emoji: "🥙", match: ["mediterranean", "greek", "kebab", "middle_eastern", "lebanese", "turkish", "falafel", "shawarma", "gyro", "persian", "afghan", "halal", "moroccan"] },
+  { key: "american", label: "American", emoji: "🍽️", match: ["american", "diner", "steak_house", "bbq", "barbecue", "regional", "southern", "soul_food", "hot_dog", "fried_food", "cajun", "creole", "steak"] },
   { key: "breakfast", label: "Breakfast", emoji: "🥞", match: ["breakfast", "pancake", "waffle", "brunch"] },
   { key: "healthy", label: "Healthy", emoji: "🥗", match: ["salad", "healthy", "vegetarian", "vegan", "juice", "smoothie", "bowl"] },
   { key: "italian", label: "Italian", emoji: "🍝", match: ["italian", "pasta"] },
   { key: "seafood", label: "Seafood", emoji: "🦐", match: ["seafood", "fish", "fish_and_chips"] },
-  { key: "coffee", label: "Coffee & bakery", emoji: "☕", match: ["coffee_shop", "coffee", "cafe", "bakery", "donut", "tea"] },
-  { key: "dessert", label: "Dessert", emoji: "🍦", match: ["ice_cream", "dessert", "frozen_yogurt", "cake", "crepe", "cookie"] },
+  { key: "coffee", label: "Coffee & bakery", emoji: "☕", match: ["coffee_shop", "coffee", "cafe", "bakery", "donut", "doughnut", "tea"] },
+  { key: "dessert", label: "Dessert", emoji: "🍦", match: ["ice_cream", "dessert", "frozen_yogurt", "cake", "crepe", "cookie", "cookies"] },
+  { key: "convenience", label: "Gas stations & 24h stores", emoji: "🏪", match: ["convenience"] },
+];
+
+// When a place has no cuisine tag, guess from its name ("Tito's Taqueria" -> Mexican).
+const NAME_HINTS = [
+  [/\b(tacos?|taqueria|burritos?|cantina|mexican|tex-?mex|tortas?|quesadillas?|elotes?|pupuseria|arepas?|empanadas?|latin)\b/, "mexican"],
+  [/\b(pizzas?|pizzeria)\b/, "pizza"],
+  [/\b(burgers?|hamburgers?)\b/, "burger"],
+  [/\b(wings?|chicken|pollo)\b/, "chicken"],
+  [/\b(subs?|sandwich(es)?|deli|hoagies?|bagels?|cheesesteaks?|po'? ?boys?)\b/, "sandwich"],
+  [/\b(indian|curry|tandoor[i]?|masala|biryani|tikka)\b/, "indian"],
+  [/\b(sushi|ramen|pho|thai|chinese|wok|noodles?|dumplings?|teriyaki|hibachi|korean|poke|boba|bubble tea|asian|szechuan|sichuan|hunan|banh mi|vietnamese|japanese|bento|dim sum)\b/, "asian"],
+  [/\b(gyros?|kebabs?|shawarma|falafel|mediterranean|greek|halal|pita)\b/, "mediterranean"],
+  [/\b(pancakes?|waffles?|breakfast|brunch|biscuits?)\b/, "breakfast"],
+  [/\b(salads?|juice|smoothies?|acai|açaí|vegan|greens)\b/, "healthy"],
+  [/\b(pasta|trattoria|italian|ristorante|osteria)\b/, "italian"],
+  [/\b(seafood|fish|crab|shrimp|oysters?|lobster|crawfish|catfish)\b/, "seafood"],
+  [/\b(diner|bbq|barbecue|smokehouse|steakhouse|hot dogs?)\b/, "american"],
+  [/\b(coffee|café|cafe|espresso|bakery|donuts?|doughnuts?)\b/, "coffee"],
+  [/\b(ice cream|gelato|froyo|frozen yogurt|creamery|cookies?|desserts?|crepes?|cupcakes?|sweets)\b/, "dessert"],
 ];
 const CAT_BY_CUISINE = new Map();
 for (const c of CATEGORIES) for (const m of c.match) CAT_BY_CUISINE.set(m, c.key);
@@ -96,16 +119,17 @@ function cacheSet(key, v) {
     localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
   } catch {
     // storage full: clear old place caches and move on
-    Object.keys(localStorage).filter((k) => k.startsWith("places:")).forEach((k) => localStorage.removeItem(k));
+    Object.keys(localStorage).filter((k) => /^places2?:/.test(k)).forEach((k) => localStorage.removeItem(k));
   }
 }
 
 export async function fetchNearby(loc, radiusMiles) {
   const meters = Math.round(radiusMiles * 1609.34);
-  const key = `places:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
+  const key = `places2:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
   let raw = cacheGet(key);
   if (!raw) {
-    const q = `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"](around:${meters},${loc.lat},${loc.lon});out center tags 800;`;
+    const around = `(around:${meters},${loc.lat},${loc.lon})`;
+    const q = `[out:json][timeout:30];(nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};);out center tags 2500;`;
     const data = await overpass(q);
     raw = data.elements.map(slim).filter(Boolean);
     cacheSet(key, raw);
@@ -136,7 +160,7 @@ function slim(el) {
   const t = el.tags || {};
   if (lat == null || !t.name) return null;
   const keep = {};
-  for (const k of ["name", "amenity", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "payment:cash", "price_range"]) {
+  for (const k of ["name", "amenity", "shop", "cuisine", "brand", "brand:wikidata", "opening_hours", "phone", "contact:phone", "website", "contact:website", "addr:housenumber", "addr:street", "addr:city", "takeaway", "delivery", "drive_through", "outdoor_seating", "diet:vegetarian", "diet:vegan", "payment:cash", "price_range"]) {
     if (t[k]) keep[k] = t[k];
   }
   return { id: el.type[0] + el.id, lat, lon, tags: keep };
@@ -150,9 +174,14 @@ export function enrich(raw, loc) {
   for (const c of cuisines) if (CAT_BY_CUISINE.has(c)) cats.add(CAT_BY_CUISINE.get(c));
   if (chainData) cats.add(chainData.cuisine);
   if (!cats.size) {
+    const name = t.name.toLowerCase();
+    for (const [re, cat] of NAME_HINTS) if (re.test(name)) cats.add(cat);
+  }
+  if (!cats.size) {
     if (t.amenity === "cafe") cats.add("coffee");
     else if (t.amenity === "ice_cream") cats.add("dessert");
   }
+  if (t.shop === "convenience") cats.add("convenience");
   const kind = t.amenity === "restaurant" ? "sit" : "fast";
   let price = chainData?.price ?? (kind === "sit" ? 2 : 1);
   if (t.price_range) price = Math.min(3, Math.max(1, (t.price_range.match(/\$/g) || []).length || price));
@@ -182,7 +211,9 @@ export function enrich(raw, loc) {
     website: t.website || t["contact:website"] || null,
     address:
       [[t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" "), t["addr:city"]].filter(Boolean).join(", ") || null,
-    driveThrough: t.drive_through === "yes",
+    // Tagged "yes", or a chain that almost always has one (unless the map says it doesn't).
+    driveThrough: t.drive_through === "yes" || (t.drive_through !== "no" && Boolean(chainData?.driveThru)),
+    driveThruLikely: t.drive_through !== "yes" && t.drive_through !== "no" && Boolean(chainData?.driveThru),
     delivery: t.delivery === "yes",
     vegFriendly: ["yes", "only"].includes(t["diet:vegetarian"]) || ["yes", "only"].includes(t["diet:vegan"]),
     distance,

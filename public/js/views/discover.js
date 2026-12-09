@@ -136,13 +136,19 @@ function applyFilters(list, f) {
   if (f.kind !== "any") out = out.filter((p) => p.kind === f.kind);
   if (f.chain === "chain") out = out.filter((p) => p.chain);
   if (f.chain === "local") out = out.filter((p) => !p.chain);
-  if (f.openNow) out = out.filter((p) => p.hours.open === true);
-  if (f.late || night) out = out.filter((p) => p.hours.late);
   if (f.macros) out = out.filter((p) => p.hasMenu);
   if (f.protein) out = out.filter((p) => p.topProtein && p.topProtein.p >= 30);
   if (f.driveThru) out = out.filter((p) => p.driveThrough);
   if (f.favs) out = out.filter((p) => state.favorites.has(p.id));
   if (f.cats.length) out = out.filter((p) => p.categories.some((c) => f.cats.includes(c)));
+
+  // Hours filters go last. Places whose hours aren't on the map aren't dropped: they're returned
+  // separately as "maybe" so they can be shown below the sure matches.
+  let maybe = [];
+  if (f.openNow || f.late || night) {
+    maybe = out.filter((p) => !p.hours.known && p.closedReports < 2);
+    out = out.filter((p) => p.hours.known && (!f.openNow || p.hours.open === true) && (!(f.late || night) || p.hours.late));
+  }
 
   const ppd = (p) => {
     const items = placeItems(p);
@@ -157,10 +163,9 @@ function applyFilters(list, f) {
   };
   const sorter = sorters[f.sort] || sorters.distance;
   // Reported-closed places sink to the bottom; at night, 24-hour places float to the top.
-  return out.sort(
-    (a, b) =>
-      (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b)
-  );
+  const order = (a, b) =>
+    (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b);
+  return { list: out.sort(order), maybe: maybe.sort(order) };
 }
 
 function statusLine(p) {
@@ -193,7 +198,7 @@ function placeCard(p) {
           <span class="price" title="${p.priceEstimated ? "Estimated price level" : "Price level"}">${dollars(p.price)}${p.priceEstimated ? "<sup>~</sup>" : ""}</span>
         </div>
         <div class="meta">${catText(p.categories)}</div>
-        <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? " · 🚗" : ""}</div>
+        <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">🚗</span>` : ""}</div>
         ${statusLine(p)}
         ${p.closedReports ? `<div class="status closed small">⚠️ Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
         ${macro}
@@ -222,8 +227,8 @@ function renderResults() {
     el.innerHTML = `<div class="empty"><p>${esc(state.error)}</p><button class="btn" data-action="retry">Try again</button></div>`;
     return;
   }
-  const list = applyFilters(state.places, state.filters);
-  const hidden = state.filters.openNow || state.filters.late || nightOn() ? " · places with unknown hours are hidden" : "";
+  const { list, maybe } = applyFilters(state.places, state.filters);
+  const hidden = maybe.length ? ` · ${maybe.length} more don't list hours` : "";
   const bestHint =
     state.filters.sort === "best" && !hasGoals(state.goals)
       ? ` · <a href="#/account">Set your macro goals</a> to use Best for me`
@@ -237,15 +242,26 @@ function renderResults() {
   if (state.view === "map") {
     el.className = "map-wrap";
     if (!$("#map", el)) el.innerHTML = `<div id="map" class="map"></div>`;
-    renderMap($("#map", el), state.loc, list).catch((e) => {
+    renderMap($("#map", el), state.loc, [...list, ...maybe]).catch((e) => {
       el.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`;
     });
   } else {
     destroyMap();
     el.className = "grid";
-    el.innerHTML = list.length
-      ? list.slice(0, 150).map(placeCard).join("")
-      : `<div class="empty"><p>Nothing matches those filters. Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
+    const maybeHtml = maybe.length
+      ? `<details class="maybe" ${list.length ? "" : "open"}>
+          <summary>🕒 ${maybe.length} more place${maybe.length === 1 ? "" : "s"} nearby that don't list their hours <span class="muted small">They might be open: check before you go</span></summary>
+          <div class="grid">${maybe.slice(0, 100).map(placeCard).join("")}</div>
+        </details>`
+      : "";
+    const missing = `<p class="muted small missing-link">Missing a place? Menus and places come from OpenStreetMap, which anyone can edit.
+      <a href="https://www.openstreetmap.org/edit#map=18/${state.loc.lat.toFixed(5)}/${state.loc.lon.toFixed(5)}" target="_blank" rel="noopener">Add it on OpenStreetMap</a> and it'll show up here.</p>`;
+    el.innerHTML =
+      (list.length
+        ? list.slice(0, 150).map(placeCard).join("")
+        : `<div class="empty"><p>Nothing ${maybe.length ? "with listed hours " : ""}matches those filters. Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`) +
+      maybeHtml +
+      missing;
   }
   refreshPickingBanner();
 }
