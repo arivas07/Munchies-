@@ -376,3 +376,4 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--car
 .loc-error p { margin: 4px 0; }
 .loading-note { grid-column: 1 / -1; margin: 0 0 4px; }
 .loc-error .link { color: inherit; }
+.invite-box .invite-url { width: 100%; margin-bottom: 8px; font-family: inherit; }

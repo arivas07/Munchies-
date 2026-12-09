@@ -1,5 +1,5 @@
 // Log in / sign up, forgot password, and the account page (goals, password, alerts, install).
-import { view, esc, toast, api, go, state, afterLogin, saveGoals, recoveryCodeModal, requireUserView, $, load, save, feedbackModal } from "../core.js";
+import { view, esc, toast, api, go, state, afterLogin, saveGoals, recoveryCodeModal, requireUserView, $, load, save, feedbackModal, shareUrls, shareLink } from "../core.js";
 import { showTour } from "./welcome.js";
 import { notificationsSupported, enableNotifications } from "../notify.js";
 
@@ -158,6 +158,15 @@ export function renderAccount() {
           <button class="link" data-action="logout">Log out</button>`
         : ""
     }
+    ${
+      u
+        ? `<section class="panel" id="invite-panel">
+      <h2>💌 Invite friends</h2>
+      <p>Share your link with anyone. They can use Munchies right away; they don't have to join a group.</p>
+      <div id="invite-box" class="invite-box"><p class="muted small">Making your link…</p></div>
+    </section>`
+        : ""
+    }
     <section class="panel">
       <h2>💬 Help & feedback</h2>
       <div class="row">
@@ -166,6 +175,8 @@ export function renderAccount() {
         ${u?.isAdmin ? `<a class="btn ghost" href="#/admin">🛠️ Admin</a>` : ""}
       </div>
     </section>`;
+
+  if (u) loadInvite();
 
   if (location.hash.includes("goals")) setTimeout(() => $("#goals")?.scrollIntoView({ behavior: "smooth" }), 50);
 
@@ -201,12 +212,43 @@ export function renderAccount() {
       state.installPrompt = null;
       renderAccount();
     }
+    if (t.dataset.act === "share-invite" || t.dataset.act === "copy-invite") {
+      const url = t.dataset.url;
+      if (t.dataset.act === "share-invite") {
+        return shareLink(url, { title: "Munchies", text: `${u?.displayName || "A friend"} invited you to Munchies: late-night food near you, with menus, macros and group votes.` });
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        toast("🔗 Link copied");
+      } catch {
+        prompt("Copy your invite link:", url);
+      }
+      return;
+    }
     if (t.dataset.act === "notify") {
       const ok = await enableNotifications();
       toast(ok ? "🔔 Alerts are on" : "Alerts weren't allowed", ok ? "" : "error");
       renderAccount();
     }
   };
+}
+
+async function loadInvite() {
+  const box = $("#invite-box");
+  try {
+    const { code, signups } = await api("/invite");
+    const url = shareUrls.invite(code);
+    if (!box.isConnected) return;
+    box.innerHTML = `
+      <input class="invite-url" value="${esc(url)}" readonly aria-label="Your invite link" onclick="this.select()">
+      <div class="row">
+        <button class="btn" data-act="share-invite" data-url="${esc(url)}">📤 Send invite</button>
+        <button class="btn ghost" data-act="copy-invite" data-url="${esc(url)}">🔗 Copy link</button>
+      </div>
+      <p class="muted small">${signups ? `🎉 ${signups} ${signups === 1 ? "person has" : "people have"} signed up with your link.` : "Nobody has signed up with your link yet."}</p>`;
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<p class="muted small">Couldn't make your link: ${esc(e.message)}</p>`;
+  }
 }
 
 export { requireUserView };

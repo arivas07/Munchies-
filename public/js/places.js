@@ -135,7 +135,9 @@ async function overpassOnce(endpoint, query, signal) {
       signal,
     });
     if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
-    const data = await res.json();
+    const data = await res.json().catch(() => {
+      throw new Error("Map data server busy (error page)");
+    });
     // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
     if (data.remark && /error|timed out|out of memory|runtime/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
     return data;
@@ -265,11 +267,20 @@ export async function fetchNearby(loc, radiusMiles) {
     raw = await sharedGet(cell, r + 0.5);
     if (raw) report("load", { source: "shared", n: raw.length, ms: Date.now() - t0 });
     else {
-      try {
-        raw = await fetchFromOverpass({ lat: cLat, lon: cLon }, r + 0.5);
-      } catch (e) {
-        report("load-fail", { error: String(e.message).slice(0, 200), ms: Date.now() - t0, r });
-        throw e;
+      // If every map server says "busy" right away, wait a moment and try again (up to 3 rounds)
+      // before showing an error.
+      for (let round = 1; ; round++) {
+        try {
+          raw = await fetchFromOverpass({ lat: cLat, lon: cLon }, r + 0.5);
+          break;
+        } catch (e) {
+          if (round < 3 && Date.now() - t0 < 40000) {
+            await new Promise((ok) => setTimeout(ok, 4000 * round));
+            continue;
+          }
+          report("load-fail", { error: String(e.message).slice(0, 200), ms: Date.now() - t0, r, rounds: round });
+          throw e;
+        }
       }
       report("load", { source: "map", n: raw.length, ms: Date.now() - t0, r });
       if (raw.length) sharedPut(cell, r + 0.5, raw);
