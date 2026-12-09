@@ -56,29 +56,29 @@ function draw() {
   view().innerHTML = `
     <a class="back" href="#/">← Back to results</a>
     <div id="picking-slot">${pickingBanner()}</div>
-    ${reportNotes.length ? `<div class="warn-banner">⚠️ Reported by users: ${reportNotes.join(" · ")}.</div>` : ""}
+    ${reportNotes.length ? `<div class="warn-banner">Reported by users: ${reportNotes.join(" · ")}.</div>` : ""}
     <section class="place-head">
       <div>
         <h1>${esc(place.name)}</h1>
         <div class="meta">${catText(place.categories)} · ~$${Math.round(place.mealPrice)} a meal${place.mealPriceEstimated ? " (est.)" : ""}</div>
-        <div class="meta">${place.kind === "sit" ? "🪑 Sit-down" : "⚡ Fast food"} · ${place.chain ? "Chain" : "🏠 Local"}${place.driveThrough ? (place.driveThruLikely ? " · 🚗 Usually has a drive-thru" : " · 🚗 Drive-thru") : ""}${place.delivery ? " · 🛵 Delivery" : ""}</div>
+        <div class="meta">${place.kind === "sit" ? "Sit-down" : "Fast food"} · ${place.chain ? "Chain" : "Local"}${place.driveThrough ? (place.driveThruLikely ? " · Usually has a drive-thru" : " · Drive-thru") : ""}${place.delivery ? " · Delivery" : ""}</div>
         ${place.diets?.length ? `<div class="meta">Options for: ${DIETS.filter((d) => place.diets.includes(d.key)).map((d) => d.label).join(" · ")}</div>` : ""}
         ${place.distance != null ? `<div class="meta">${place.distance.toFixed(1)} mi away · ${travelText(place)}</div>` : ""}
         ${place.address ? `<div class="meta">${esc(place.address)}</div>` : ""}
         <div class="status ${statusClass}">${esc(h.label)}${
           h.open && h.minutesLeft != null && place.distance != null && h.minutesLeft <= 60
             ? travelMin(place) + 5 >= h.minutesLeft
-              ? " · ⛔ you might not make it in time"
+              ? " · you might not make it in time"
               : ` · ${h.minutesLeft} min left`
             : ""
         }</div>
       </div>
       <div class="place-actions">
-        <button class="btn ghost" data-act="fav">${fav ? "❤️ Saved" : "🤍 Save"}</button>
-        <a class="btn" href="${directionsUrl(place)}" target="_blank" rel="noopener">🧭 Directions</a>
-        <button class="btn ghost" data-act="share">📤 Share</button>
-        ${place.phone ? `<a class="btn ghost" href="tel:${esc(place.phone.replace(/[^+\d]/g, ""))}">📞 Call</a>` : ""}
-        ${place.website && /^https?:\/\//.test(place.website) ? `<a class="btn ghost" href="${esc(place.website)}" target="_blank" rel="noopener">🌐 Website</a>` : ""}
+        <button class="btn ghost" data-act="fav">${fav ? "Saved" : "Save"}</button>
+        <a class="btn" href="${directionsUrl(place)}" target="_blank" rel="noopener">Directions</a>
+        <button class="btn ghost" data-act="share">Share</button>
+        ${place.phone ? `<a class="btn ghost" href="tel:${esc(place.phone.replace(/[^+\d]/g, ""))}">Call</a>` : ""}
+        ${place.website && /^https?:\/\//.test(place.website) ? `<a class="btn ghost" href="${esc(place.website)}" target="_blank" rel="noopener">Website</a>` : ""}
         ${state.picking ? `<button class="btn ${picked ? "picked" : ""}" data-pick="${esc(place.id)}">${picked ? "✓ Picked" : "+ Pick"}</button>` : ""}
       </div>
     </section>
@@ -96,14 +96,14 @@ function draw() {
     <section class="panel hours-panel">
       <div class="menu-head">
         <h2>Hours</h2>
-        <button class="link" data-act="hours">${lines.length ? "✏️ Fix hours" : "➕ Add hours"}</button>
+        <button class="link" data-act="hours">${lines.length ? "Fix hours" : "Add hours"}</button>
       </div>
       ${
         lines.length
           ? `<table class="hours-table">${lines.map((l) => `<tr><td>${l.day}</td><td>${esc(l.text)}</td></tr>`).join("")}</table>
              <p class="muted small">${
                place.hoursSource === "community"
-                 ? `👥 Added by ${esc(place.hoursInfo?.by || "a Munchies user")}${place.hoursInfo?.at ? ` on ${fmtDate(place.hoursInfo.at)}` : ""}`
+                 ? `Added by ${esc(place.hoursInfo?.by || "a Munchies user")}${place.hoursInfo?.at ? ` on ${fmtDate(place.hoursInfo.at)}` : ""}`
                  : "From OpenStreetMap"
              }</p>
              ${voteRow("hours", "Are these hours right?")}`
@@ -111,7 +111,7 @@ function draw() {
       }
     </section>
     <section class="delivery">
-      <span>🛵 Get it delivered:</span>
+      <span>Get it delivered:</span>
       <a class="btn small ghost" href="https://www.doordash.com/search/store/${encodeURIComponent(place.name)}/" target="_blank" rel="noopener">DoorDash</a>
       <a class="btn small ghost" href="https://www.ubereats.com/search?q=${encodeURIComponent(place.name)}" target="_blank" rel="noopener">Uber Eats</a>
       <a class="btn small ghost" href="https://www.grubhub.com/search?queryText=${encodeURIComponent(place.name)}" target="_blank" rel="noopener">Grubhub</a>
@@ -119,8 +119,8 @@ function draw() {
     </section>
     <section class="menu" id="menu"></section>
     <div class="row space-top">
-      <button class="link" data-act="add-item">➕ Add a menu item</button>
-      <button class="link" data-act="report">⚑ Report a problem</button>
+      <button class="link" data-act="add-item">Add a menu item</button>
+      <button class="link" data-act="report">Report a problem</button>
     </div>
     <div id="meal-slot"></div>`;
 
@@ -204,7 +204,7 @@ function renderMenu() {
       <div class="empty left">
         <p>No menu here yet. Know what they serve? Add items with their macros so everyone can see them.</p>
         <div class="row">
-          <button class="btn" data-act="add-item">➕ Add the first item</button>
+          <button class="btn" data-act="add-item">Add the first item</button>
           <a class="btn ghost" href="https://www.google.com/search?q=${q}" target="_blank" rel="noopener">Search for the menu</a>
         </div>
       </div>`;
@@ -235,7 +235,7 @@ function renderMenu() {
       <h2>Menu & macros</h2>
       <label class="sort">Sort
         <select data-menusort>
-          ${goalsSet ? `<option value="best" ${menuOpts.sort === "best" ? "selected" : ""}>⭐ Best for me</option>` : ""}
+          ${goalsSet ? `<option value="best" ${menuOpts.sort === "best" ? "selected" : ""}>Best for me</option>` : ""}
           <option value="protein" ${menuOpts.sort === "protein" ? "selected" : ""}>Most protein</option>
           <option value="ppd" ${menuOpts.sort === "ppd" ? "selected" : ""}>Protein per $</option>
           <option value="cal" ${menuOpts.sort === "cal" ? "selected" : ""}>Fewest calories</option>
@@ -244,7 +244,7 @@ function renderMenu() {
       </label>
     </div>
     ${goalsSet ? "" : `<p class="muted small">Tip: <a href="#/account">set your macro goals</a> to see which items fit you.</p>`}
-    <div class="filter-row">${goalsSet ? chip("fit", "⭐ Fits my goals") : ""}${chip("all", "All")}${chip("protein", "💪 30g+ protein")}${chip("light", "Under 600 cal")}${chip("cheap", "Under $7")}</div>
+    <div class="filter-row">${goalsSet ? chip("fit", "Fits my goals") : ""}${chip("all", "All")}${chip("protein", "30g+ protein")}${chip("light", "Under 600 cal")}${chip("cheap", "Under $7")}</div>
     <div class="items">
       ${
         items.length
@@ -255,7 +255,7 @@ function renderMenu() {
                 return `
         <div class="item ${fits ? "fits" : ""} ${isFlagged(itemKey(i)) ? "flagged" : ""}">
           <div class="item-top">
-            <div><div class="item-name">${esc(i.name)}</div><div class="muted small">${esc(i.cat || "")}${i.community ? " · 👥 community" : ""}</div></div>
+            <div><div class="item-name">${esc(i.name)}</div><div class="muted small">${esc(i.cat || "")}${i.community ? " · community" : ""}</div></div>
             <div class="item-price">${i.price != null ? money(i.price) : "–"}</div>
           </div>
           ${fits ? `<div class="fit-badge">✓ Fits your goals</div>` : ""}
@@ -274,7 +274,7 @@ function renderMenu() {
       }
     </div>
     <p class="muted small">${chain ? `${MENU_DATA_NOTE} <a href="${esc(chain.nutritionUrl)}" target="_blank" rel="noopener">Official ${esc(chain.name)} nutrition info ↗</a>` : ""}
-      ${place.communityItems.length ? ` Items marked 👥 were added by Munchies users and aren't checked.` : ""}</p>`;
+      ${place.communityItems.length ? ` Items marked "community" were added by Munchies users and aren't checked.` : ""}</p>`;
 }
 
 // ---------- meal builder ----------
@@ -338,7 +338,7 @@ function renderMeal(open = false) {
   slot.innerHTML = `
     <details class="tray" ${open ? "open" : ""}>
       <summary>
-        <span>🍽️ <strong>Your meal</strong> · ${count} item${count === 1 ? "" : "s"} · ${round(t.cal)} cal · ${round(t.p)}g protein${t.price ? ` · ${money(t.price)}` : ""}</span>
+        <span><strong>Your meal</strong> · ${count} item${count === 1 ? "" : "s"} · ${round(t.cal)} cal · ${round(t.p)}g protein${t.price ? ` · ${money(t.price)}` : ""}</span>
         <span class="muted small">tap to ${open ? "close" : "open"}</span>
       </summary>
       <div class="tray-body">
@@ -352,7 +352,7 @@ function renderMeal(open = false) {
         <div class="macros">${macroPills(t)}${t.price ? `<span class="m">${money(t.price)}${t.priced ? "" : "+"}</span>` : ""}</div>
         ${checks.length ? `<div class="small">${checks.join(" · ")}</div>` : ""}
         <div class="row">
-          <button class="btn small" data-meal="log">📒 Log to today</button>
+          <button class="btn small" data-meal="log">Log to today</button>
           <button class="link" data-meal="clear">Clear meal</button>
         </div>
       </div>
@@ -376,7 +376,7 @@ async function logMeal() {
   state.meal = null;
   save("meal", null);
   renderMeal();
-  toast("📒 Logged to today's tracker");
+  toast("Logged to today's tracker");
 }
 
 // ---------- "still accurate?" votes ----------
@@ -395,7 +395,7 @@ function voteRow(key, question) {
       <span class="muted small">${question}</span>
       <button class="vote-btn ${v.mine === 1 ? "on" : ""}" data-vote="1" aria-pressed="${v.mine === 1}" aria-label="Yes, still accurate">👍 ${v.up || ""}</button>
       <button class="vote-btn ${v.mine === -1 ? "on down" : ""}" data-vote="-1" aria-pressed="${v.mine === -1}" aria-label="No, this is off">👎 ${v.down || ""}</button>
-      ${isFlagged(key) ? `<span class="flag small">⚠️ People say this may be off</span>` : ""}
+      ${isFlagged(key) ? `<span class="flag small">People say this may be off</span>` : ""}
     </div>`;
 }
 
@@ -501,7 +501,7 @@ function hoursDialog() {
       current.hoursInfo = { hours, by: state.user.displayName, at: Date.now(), mine: true };
       if (current.votes) delete current.votes.hours;
       m.close();
-      toast("🙏 Thanks! Everyone will see these hours now.");
+      toast("Thanks! Everyone will see these hours now.");
       draw();
     } catch (e2) {
       err.textContent = e2.message;

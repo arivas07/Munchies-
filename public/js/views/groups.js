@@ -92,7 +92,7 @@ function statsHtml(stats) {
       <div class="stat"><strong>${stats.sessions}</strong><span>sessions</span></div>
       <div class="stat"><strong>${stats.decided}</strong><span>decided</span></div>
       ${stats.mostVisited[0] ? `<div class="stat"><strong>${esc(stats.mostVisited[0].name)}</strong><span>most visited (${stats.mostVisited[0].wins}×)</span></div>` : ""}
-      ${stats.bestRated ? `<div class="stat"><strong>${esc(stats.bestRated.name)}</strong><span>best rated (👍 ${stats.bestRated.up})</span></div>` : ""}
+      ${stats.bestRated ? `<div class="stat"><strong>${esc(stats.bestRated.name)}</strong><span>best rated (${stats.bestRated.up} thumbs up)</span></div>` : ""}
     </div>
     ${memberLines ? `<ul class="list">${memberLines}</ul>` : ""}`;
 }
@@ -121,14 +121,14 @@ export async function renderGroup(id) {
         <div class="meta">Invite code <code class="big">${esc(group.inviteCode)}</code></div>
       </div>
       <div class="place-actions">
-        <button class="btn ghost" data-action="copy">📤 Share invite link</button>
-        ${isOwner ? `<button class="btn ghost" data-action="new-code" title="Old invite links stop working">🔄 New code</button>` : ""}
+        <button class="btn ghost" data-action="copy">Share invite link</button>
+        ${isOwner ? `<button class="btn ghost" data-action="new-code" title="Old invite links stop working">New code</button>` : ""}
       </div>
     </section>
     <section class="panel highlight">
       ${
         openSession
-          ? `<h2>🗳️ A session is live</h2><p class="muted">Started ${fmtDate(openSession.createdAt)}. Add your picks and see what everyone wants.</p>
+          ? `<h2>A session is live</h2><p class="muted">Started ${fmtDate(openSession.createdAt)}. Add your picks and see what everyone wants.</p>
              <a class="btn" href="#/session/${openSession.id}">Open session</a>`
           : `<h2>Hungry?</h2><p class="muted">Start a session. Everyone picks the places they'd go, and Munchies finds what the group wants most.</p>
              <form data-form="start" class="form-grid">
@@ -144,7 +144,7 @@ export async function renderGroup(id) {
       }
     </section>
     <section class="panel">
-      <h2>📊 Group stats</h2>
+      <h2>Group stats</h2>
       ${statsHtml(stats)}
     </section>
     <div class="two-col">
@@ -164,7 +164,7 @@ export async function renderGroup(id) {
             ? `<ul class="list">${favorites
                 .map(
                   (f) => `<li><a href="#/place/${esc(f.placeId)}">${esc(f.name)}</a>
-                    <div class="muted small">${f.wins ? `Went ${f.wins}× · ` : ""}picked ${f.picks}×${f.up || f.down ? ` · 👍 ${f.up} 👎 ${f.down}` : ""}${infoLine(f.info) ? " · " + infoLine(f.info) : ""}</div></li>`
+                    <div class="muted small">${f.wins ? `Went ${f.wins}× · ` : ""}picked ${f.picks}×${f.up || f.down ? ` · rated ${f.up} up, ${f.down} down` : ""}${infoLine(f.info) ? " · " + infoLine(f.info) : ""}</div></li>`
                 )
                 .join("")}</ul>`
             : `<p class="muted">Your favorites show up here after a few sessions.</p>`

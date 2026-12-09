@@ -10,7 +10,7 @@ const STEPS = [
   {
     emoji: "🔎",
     title: "Filter it your way",
-    text: "Set a max price per meal, distance, open late, healthy options, diets, walking or driving. Can't decide? Tap 🎲 Surprise me.",
+    text: "Set a max price per meal, distance, open late, healthy options, diets, walking or driving. Can't decide? Tap Surprise me.",
   },
   {
     emoji: "👥",
@@ -25,7 +25,7 @@ const STEPS = [
   {
     emoji: "💬",
     title: "Tell us what you think",
-    text: "Munchies is new. Tap 💬 Feedback at the bottom of any page to share ideas or report something wrong. Every message gets read.",
+    text: "Munchies is new. Tap Feedback at the bottom of any page to share ideas or report something wrong. Every message gets read.",
   },
 ];
 
@@ -77,8 +77,8 @@ export async function renderWelcome(code) {
         ${state.user ? `<a class="btn" href="#/">Find food</a>` : `<a class="btn" href="#/signup?next=${encodeURIComponent("#/")}">Create a free account</a><a class="btn ghost" href="#/">Look around first</a>`}
       </div>
       <div class="row center">
-        <button class="link" data-act="tour">❓ See how it works</button>
-        <button class="link" data-act="feedback">💬 Send feedback</button>
+        <button class="link" data-act="tour">See how it works</button>
+        <button class="link" data-act="feedback">Send feedback</button>
       </div>
     </section>`;
   view().onclick = (e) => {

@@ -26,7 +26,7 @@ function locError() {
       : `To turn it on, tap the lock or settings icon next to the web address, set <b>Location</b> to <b>Allow</b>, and reload. Also check that location is on in your phone's settings.`
     : `Make sure location is turned on in your phone's settings and try again, or just type your city or ZIP code.`;
   return `<div class="loc-error" role="alert">
-      <p><strong>📍 ${esc(e.message)}</strong></p>
+      <p><strong>${esc(e.message)}</strong></p>
       <p class="small">${fix}</p>
       <p class="small">Quickest fix: type your <b>ZIP code</b> ${state.loc ? "in the box above" : "below"} instead.</p>
       <button class="link small" data-action="dismiss-loc-error">Dismiss</button>
@@ -38,10 +38,10 @@ function locationBar() {
     return `
       ${locError()}
       <section class="locate">
-        <h1>Hungry? Let's find food nearby.</h1>
+        <h1>What are we eating?</h1>
         <p class="muted">Late-night spots, cheap eats and high-protein picks near you.</p>
         <div class="locate-actions">
-          <button class="btn" data-action="use-location">📍 Use my location</button>
+          <button class="btn accent" data-action="use-location">Use my location</button>
           <span class="muted">or</span>
           <form class="inline-form" data-form="geocode">
             <input name="q" placeholder="City or ZIP code" aria-label="City or ZIP code" required>
@@ -50,26 +50,33 @@ function locationBar() {
         </div>
       </section>`;
   }
+  const mode = (m, label) => `<button class="${state.view === m ? "on" : ""}" data-viewmode="${m}">${label}</button>`;
+  const travel = (m, label) => `<button class="${state.travel === m ? "on" : ""}" data-travel="${m}">${label}</button>`;
   return `
-    <div class="locbar">
-      <span>📍 Near <strong>${esc(state.loc.label)}</strong></span>
-      <button class="link" data-action="use-location">Update location</button>
+    <div class="find-head">
+      <div>
+        <h1>What are we eating?</h1>
+        <p class="sub" id="find-sub">Looking for food…</p>
+        <p class="locline">Near <strong>${esc(state.loc.label)}</strong> · <button class="link" data-action="change-loc" aria-expanded="${!!state.locOpen}">change</button></p>
+      </div>
+      <div class="head-toggles">
+        <span class="seg" role="group" aria-label="View">${mode("swipe", "Swipe")}${mode("list", "List")}${mode("map", "Map")}</span>
+        <span class="seg" role="group" aria-label="How are you getting there?">${travel("drive", "Drive")}${travel("walk", "Walk")}</span>
+      </div>
+    </div>
+    ${
+      state.locOpen
+        ? `<div class="locbar">
+      <button class="btn small accent" data-action="use-location">Use my location</button>
+      <span class="muted">or</span>
       <form class="inline-form small" data-form="geocode">
         <input name="q" placeholder="City or ZIP" aria-label="Search another city or ZIP">
         <button class="btn small ghost">Go</button>
       </form>
-      <span class="seg travel" role="group" aria-label="How are you getting there?">
-        <button class="${state.travel === "drive" ? "on" : ""}" data-travel="drive">🚗 Driving</button>
-        <button class="${state.travel === "walk" ? "on" : ""}" data-travel="walk">🚶 Walking</button>
-      </span>
-    </div>
+    </div>`
+        : ""
+    }
     ${locError()}`;
-}
-
-function nightBanner() {
-  if (!nightOn()) return "";
-  return `<div class="night-banner">🌙 <strong>Late-night mode</strong>: showing places open late, 24-hour spots first.
-    <button class="link" data-action="night-off">Turn off</button></div>`;
 }
 
 function activeCount() {
@@ -87,15 +94,27 @@ function filtersHtml() {
   const chip = (attr, val, label, on) =>
     `<button class="chip ${on ? "on" : ""}" data-${attr}="${esc(val)}" aria-pressed="${on}">${label}</button>`;
   const n = activeCount();
+  const under10 = f.maxPrice <= 10;
+  const quick = `
+    <div class="quick" role="group" aria-label="Quick filters">
+      ${chip("toggle", "openNow", "Open now", f.openNow)}
+      ${chip("toggle", "late", "Open late", f.late)}
+      <button class="chip ${under10 ? "on" : ""}" data-action="under10" aria-pressed="${under10}">Under $10</button>
+      ${chip("toggle", "protein", "30g+ protein", f.protein)}
+      ${chip("toggle", "favs", "Favorites", f.favs)}
+      <button class="chip" data-action="surprise">Surprise me</button>
+      <button class="chip ${state.filtersOpen ? "on" : ""}" data-action="toggle-filters" aria-expanded="${!!state.filtersOpen}">More filters${n ? ` (${n})` : ""}</button>
+    </div>`;
+  if (!state.filtersOpen) return `<section class="filters-wrap">${quick}</section>`;
   return `
-    <section class="filters ${state.filtersOpen ? "expanded" : ""}" aria-label="Filters">
+    <section class="filters-wrap">${quick}
+    <div class="filters" aria-label="More filters">
       <div class="filter-row">
-        <button class="chip toggle-filters" data-action="toggle-filters" aria-expanded="${!!state.filtersOpen}">⚙️ Filters${n ? ` (${n})` : ""}</button>
         <input type="search" class="search" data-filter="q" placeholder="Search places or food…" value="${esc(f.q)}" aria-label="Search">
         <label class="sort">Sort
           <select data-filter="sort">
             <option value="distance" ${f.sort === "distance" ? "selected" : ""}>Closest</option>
-            <option value="best" ${f.sort === "best" ? "selected" : ""}>⭐ Best for me</option>
+            <option value="best" ${f.sort === "best" ? "selected" : ""}>Best for my goals</option>
             <option value="price" ${f.sort === "price" ? "selected" : ""}>Cheapest</option>
             <option value="protein" ${f.sort === "protein" ? "selected" : ""}>Most protein per $</option>
             <option value="name" ${f.sort === "name" ? "selected" : ""}>A–Z</option>
@@ -103,42 +122,31 @@ function filtersHtml() {
         </label>
       </div>
       <div class="filter-row">
-        <button class="chip preset" data-action="surprise">🎲 Surprise me</button>
-        <button class="chip preset" data-action="post-workout">🏋️ Post-workout</button>
-        ${chip("toggle", "openNow", "🟢 Open now", f.openNow)}
-        ${chip("toggle", "late", "🌙 Open late", f.late)}
-        ${chip("toggle", "favs", "❤️ Favorites", f.favs)}
-      </div>
-      <div class="filter-row extra">
         <label class="range">Within <strong data-out="distance">${f.distance} mi</strong>
           <input type="range" min="1" max="15" step="1" value="${f.distance}" data-filter="distance" aria-label="Maximum distance in miles">
         </label>
         <label class="range">Up to <strong data-out="maxPrice">${priceLabel(f.maxPrice)}</strong>
           <input type="range" min="0" max="100" step="1" value="${f.maxPrice}" data-filter="maxPrice" aria-label="Maximum price per meal in dollars">
         </label>
-        <div class="group" role="group" aria-label="Type">
-          ${chip("kind", "fast", "⚡ Fast", f.kind === "fast")}
-          ${chip("kind", "sit", "🪑 Sit-down", f.kind === "sit")}
-        </div>
-        <div class="group" role="group" aria-label="Chain or local">
-          ${chip("chain", "chain", "Chains", f.chain === "chain")}
-          ${chip("chain", "local", "🏠 Local", f.chain === "local")}
-        </div>
       </div>
-      <div class="filter-row extra">
-        ${chip("toggle", "driveThru", "🚗 Drive-thru", f.driveThru)}
-        ${chip("toggle", "macros", "📊 Has macros", f.macros)}
-        ${chip("toggle", "protein", "💪 30g+ protein", f.protein)}
-        <button class="link" data-action="reset-filters">Reset</button>
+      <div class="filter-row">
+        ${chip("kind", "fast", "Fast food", f.kind === "fast")}
+        ${chip("kind", "sit", "Sit-down", f.kind === "sit")}
+        ${chip("chain", "chain", "Chains", f.chain === "chain")}
+        ${chip("chain", "local", "Local", f.chain === "local")}
+        ${chip("toggle", "driveThru", "Drive-thru", f.driveThru)}
+        ${chip("toggle", "macros", "Has macros", f.macros)}
+        <button class="chip" data-action="post-workout">Post-workout</button>
       </div>
-      <div class="filter-row extra" role="group" aria-label="Diet">
-        ${DIETS.map((d) => chip("diet", d.key, d.label, f.diets.includes(d.key))).join("")}
+      <div class="filter-row" role="group" aria-label="Diet">
+        ${DIETS.map((d) => chip("diet", d.key, d.label.replace(/^\S+\s/, ""), f.diets.includes(d.key))).join("")}
         <span class="muted small">Has options for this diet. Always check allergens with the place.</span>
       </div>
-      <div class="filter-row cats extra" role="group" aria-label="Food type">
-        ${CATEGORIES.map((c) => chip("cat", c.key, `${c.emoji} ${c.label}`, f.cats.includes(c.key))).join("")}
+      <div class="filter-row cats" role="group" aria-label="Food type">
+        ${CATEGORIES.map((c) => chip("cat", c.key, c.label, f.cats.includes(c.key))).join("")}
       </div>
-    </section>`;
+      <div class="filter-row"><button class="link" data-action="reset-filters">Reset all filters</button></div>
+    </div></section>`;
 }
 
 function bestFitScore(p) {
@@ -205,11 +213,11 @@ function statusLine(p) {
   const h = p.hours;
   if (h.open === true && h.minutesLeft != null && h.minutesLeft <= 60) {
     if (travelMin(p) + 5 >= h.minutesLeft)
-      return `<div class="status closed">⛔ Closes in ${h.minutesLeft} min, ${travelText(p)} away. You might not make it.</div>`;
-    return `<div class="status soon">⚠️ Closes in ${h.minutesLeft} min · ${travelText(p)}</div>`;
+      return `<div class="status closed">Closes in ${h.minutesLeft} min, ${travelText(p)} away. You might not make it.</div>`;
+    return `<div class="status soon">Closes in ${h.minutesLeft} min · ${travelText(p)}</div>`;
   }
   const cls = h.open === true ? (h.closingSoon ? "soon" : "open") : h.open === false ? "closed" : "unknown";
-  const src = p.hoursSource === "community" ? ` <span class="muted small" title="Hours added by Munchies users">· 👥 hours</span>` : "";
+  const src = p.hoursSource === "community" ? ` <span class="muted small" title="Hours added by Munchies users">· hours from users</span>` : "";
   return `<div class="status ${cls}">${esc(h.label)}${src}</div>`;
 }
 
@@ -219,10 +227,10 @@ function placeCard(p) {
   const fitCount = goalsSet ? items.filter((i) => fitsGoals(i, state.goals)).length : 0;
   let macro;
   if (state.filters.cats.includes("healthy") && p.healthyPick)
-    macro = `<div class="macro-hint fit">🥗 Healthy pick: ${esc(p.healthyPick.name)} · <strong>${Math.round(p.healthyPick.p)}g protein</strong> · ${p.healthyPick.cal} cal${p.healthyPick.price ? ` · ${money(p.healthyPick.price)}` : ""}</div>`;
-  else if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
+    macro = `<div class="macro-hint fit">Healthy pick: ${esc(p.healthyPick.name)} · <strong>${Math.round(p.healthyPick.p)}g protein</strong> · ${p.healthyPick.cal} cal${p.healthyPick.price ? ` · ${money(p.healthyPick.price)}` : ""}</div>`;
+  else if (fitCount) macro = `<div class="macro-hint fit">${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
   else if (p.topProtein)
-    macro = `<div class="macro-hint">💪 ${esc(p.topProtein.name)}: <strong>${Math.round(p.topProtein.p)}g protein</strong> · ${p.topProtein.cal} cal${p.topProtein.price ? ` · ${money(p.topProtein.price)}` : ""}</div>`;
+    macro = `<div class="macro-hint">${esc(p.topProtein.name)}: <strong>${Math.round(p.topProtein.p)}g protein</strong> · ${p.topProtein.cal} cal${p.topProtein.price ? ` · ${money(p.topProtein.price)}` : ""}</div>`;
   else macro = `<div class="macro-hint none">Menu & macros not added yet</div>`;
   const picked = state.myPicks.has(p.id);
   const fav = state.favorites.has(p.id);
@@ -234,13 +242,13 @@ function placeCard(p) {
           <span class="price" title="${p.mealPriceEstimated ? "Estimated price of one meal" : "Typical meal price, from the menu"}">~$${Math.round(p.mealPrice)}${p.mealPriceEstimated ? "<sup>est</sup>" : ""}</span>
         </div>
         <div class="meta">${catText(p.categories)}</div>
-        <div class="meta">${p.distance.toFixed(1)} mi · ${travelText(p)} · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">🚗</span>` : ""}</div>
+        <div class="meta">${p.distance.toFixed(1)} mi · ${travelText(p)} · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">drive-thru</span>` : ""}</div>
         ${statusLine(p)}
-        ${p.closedReports ? `<div class="status closed small">⚠️ Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
+        ${p.closedReports ? `<div class="status closed small">Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
         ${macro}
       </a>
       <div class="card-actions">
-        <button class="icon-btn ${fav ? "on" : ""}" data-fav="${esc(p.id)}" aria-label="${fav ? "Remove from favorites" : "Save to favorites"}" title="Favorite">${fav ? "❤️" : "🤍"}</button>
+        <button class="icon-btn ${fav ? "on" : ""}" data-fav="${esc(p.id)}" aria-label="${fav ? "Remove from favorites" : "Save to favorites"}" title="Favorite">${fav ? "♥" : "♡"}</button>
         <a class="btn small ghost" href="${directionsUrl(p)}" target="_blank" rel="noopener">Directions</a>
         ${state.picking ? `<button class="btn small ${picked ? "picked" : ""}" data-pick="${esc(p.id)}">${picked ? "✓ Picked" : "+ Pick"}</button>` : ""}
       </div>
@@ -255,7 +263,7 @@ function renderResults() {
     meta.innerHTML = "";
     el.className = "grid";
     el.innerHTML =
-      `<p class="loading-note muted" role="status">🔎 Finding food near ${esc(state.loc.label)}… <span class="small">The first search in a new area can take 10 to 20 seconds. After that it's quick.</span></p>` +
+      `<p class="loading-note muted" role="status">Finding food near ${esc(state.loc.label)}… <span class="small">The first search in a new area can take 10 to 20 seconds. After that it's quick.</span></p>` +
       Array.from({ length: 6 }, () => `<div class="card skeleton"></div>`).join("");
     return;
   }
@@ -266,18 +274,22 @@ function renderResults() {
     return;
   }
   const { list, maybe } = applyFilters(state.places, state.filters);
-  const hidden = maybe.length ? ` · ${maybe.length} more don't list hours` : "";
-  const bestHint =
-    state.filters.sort === "best" && !hasGoals(state.goals)
-      ? ` · <a href="#/account">Set your macro goals</a> to use Best for me`
-      : "";
-  meta.innerHTML = `
-    <span>${list.length} place${list.length === 1 ? "" : "s"} within ${state.filters.distance} mi${hidden}${bestHint}</span>
-    <span class="seg" role="group" aria-label="View">
-      <button class="${state.view === "list" ? "on" : ""}" data-viewmode="list">☰ List</button>
-      <button class="${state.view === "map" ? "on" : ""}" data-viewmode="map">🗺️ Map</button>
-    </span>`;
-  if (state.view === "map") {
+  const f = state.filters;
+  const openWord = f.openNow || f.late || nightOn() ? (f.late || nightOn() ? " open late" : " open now") : "";
+  const sub = $("#find-sub");
+  if (sub)
+    sub.innerHTML =
+      `<b>${list.length} place${list.length === 1 ? "" : "s"}</b>${openWord} within ${f.distance} mi` +
+      (nightOn() ? ` · late-night mode, 24-hour spots first (<button class="link" data-action="night-off">turn off</button>)` : "");
+  const hidden = maybe.length ? `${maybe.length} more don't list hours` : "";
+  const bestHint = f.sort === "best" && !hasGoals(state.goals) ? `<a href="#/account">Set your macro goals</a> to use Best for my goals` : "";
+  meta.innerHTML = [hidden, bestHint].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
+  if (state.view === "swipe") {
+    destroyMap();
+    el.className = "";
+    el.innerHTML = deckHtml([...list, ...maybe], new Set(maybe.map((p) => p.id)));
+    bindDeck();
+  } else if (state.view === "map") {
     el.className = "map-wrap";
     if (!$("#map", el)) el.innerHTML = `<div id="map" class="map"></div>`;
     renderMap($("#map", el), state.loc, [...list, ...maybe]).catch((e) => {
@@ -288,7 +300,7 @@ function renderResults() {
     el.className = "grid";
     const maybeHtml = maybe.length
       ? `<details class="maybe" ${list.length ? "" : "open"}>
-          <summary>🕒 ${maybe.length} more place${maybe.length === 1 ? "" : "s"} nearby that don't list their hours <span class="muted small">They might be open: check before you go</span></summary>
+          <summary>${maybe.length} more place${maybe.length === 1 ? "" : "s"} nearby that don't list their hours <span class="muted small">They might be open: check before you go</span></summary>
           <div class="grid">${maybe.slice(0, 100).map(placeCard).join("")}</div>
         </details>`
       : "";
@@ -346,14 +358,14 @@ export function renderDiscover() {
   view().innerHTML = `
     ${locationBar()}
     <div id="picking-slot">${pickingBanner()}</div>
-    ${state.loc ? nightBanner() + filtersHtml() + `<div class="results-meta" id="results-meta"></div><div id="results" class="grid"></div>` : ""}`;
+    ${state.loc ? filtersHtml() + `<div class="results-meta" id="results-meta"></div><div id="results" class="grid"></div>` : ""}`;
   bind();
   if (state.picking) syncPicks().then(renderResults);
   loadPlaces();
 }
 
 function redrawFilters() {
-  const filters = $(".filters");
+  const filters = $(".filters-wrap");
   if (filters) filters.outerHTML = filtersHtml();
 }
 
@@ -429,7 +441,8 @@ function bind() {
       return;
     } else if (t.dataset.viewmode) {
       state.view = t.dataset.viewmode;
-      save("view", state.view);
+      save("view2", state.view);
+      document.querySelectorAll("[data-viewmode]").forEach((b) => b.classList.toggle("on", b.dataset.viewmode === state.view));
       return renderResults();
     } else if (a === "use-location") return useMyLocation(t);
     else if (a === "dismiss-loc-error") {
@@ -437,10 +450,27 @@ function bind() {
       return renderDiscover();
     }
     else if (a === "toggle-filters") state.filtersOpen = !state.filtersOpen;
+    else if (a === "change-loc") {
+      state.locOpen = !state.locOpen;
+      return renderDiscover();
+    } else if (a === "under10") f.maxPrice = f.maxPrice <= 10 ? 100 : 10;
+    else if (a === "deck-skip") return deckMove("left");
+    else if (a === "deck-save") return deckMove("right");
+    else if (a === "deck-back") {
+      state.deckPos = Math.max(0, (state.deckPos || 0) - 1);
+      return renderResults();
+    } else if (a === "deck-restart") {
+      state.deckPos = 0;
+      return renderResults();
+    } else if (a === "unsave") {
+      tonight.delete(t.dataset.id);
+      saveTonight();
+      return renderResults();
+    }
     else if (a === "surprise") return surprise();
     else if (a === "post-workout") {
       Object.assign(f, { openNow: true, protein: true, sort: "protein" });
-      toast("🏋️ Post-workout: open now, 30g+ protein, most protein per dollar first");
+      toast("Post-workout: open now, 30g+ protein, most protein per dollar first");
     } else if (a === "night-off") {
       sessionStorage.setItem("munchies:nightOff", "1");
       return renderDiscover();
@@ -475,6 +505,7 @@ async function useMyLocation(btn) {
 
 function setLocation(loc) {
   state.locError = null;
+  state.locOpen = false;
   state.loc = { lat: +loc.lat.toFixed(4), lon: +loc.lon.toFixed(4), label: loc.label };
   save("loc", state.loc);
   state.fetchedKey = null;
@@ -483,7 +514,7 @@ function setLocation(loc) {
 
 export { go };
 
-// ---------- 🎲 Surprise me ----------
+// ---------- Surprise me ----------
 
 let lastSurprise = null;
 
@@ -504,22 +535,22 @@ function surprise() {
   const healthy = state.filters.cats.includes("healthy") && p.healthyPick;
   const fit = hasGoals(state.goals) && items.filter((i) => fitsGoals(i, state.goals)).sort((a, b) => b.p - a.p)[0];
   const pick = healthy || fit || p.topProtein;
-  const why = healthy ? "🥗 Healthy pick" : fit ? "✓ Fits your goals" : "💪 Most protein";
+  const why = healthy ? "Healthy pick" : fit ? "✓ Fits your goals" : "Most protein";
   const picked = state.myPicks.has(p.id);
   const { el, close } = modal(`
     <div class="surprise">
-      <div class="muted small">🎲 Munchies picked</div>
+      <div class="muted small">Munchies picked</div>
       <h2>${esc(p.name)}</h2>
       <div class="meta">${catText(p.categories)} · ~$${Math.round(p.mealPrice)} a meal</div>
       <div class="meta">${p.distance.toFixed(1)} mi · ${travelText(p)}</div>
       ${statusLine(p)}
       ${pick ? `<div class="macro-hint fit">${why}: ${esc(pick.name)} · <strong>${Math.round(pick.p)}g protein</strong> · ${pick.cal} cal${pick.price ? ` · ${money(pick.price)}` : ""}</div>` : ""}
       <div class="row wide">
-        <a class="btn" href="${directionsUrl(p)}" target="_blank" rel="noopener">🧭 Let's go</a>
+        <a class="btn" href="${directionsUrl(p)}" target="_blank" rel="noopener">Let's go</a>
         <a class="btn ghost" href="#/place/${esc(p.id)}" data-close>See menu</a>
         ${state.picking ? `<button class="btn ghost ${picked ? "picked" : ""}" data-sp-pick>${picked ? "✓ Picked" : "+ Pick for group"}</button>` : ""}
       </div>
-      <button class="link" data-sp-again>🎲 Spin again</button>
+      <button class="link" data-sp-again>Spin again</button>
     </div>`);
   el.querySelector("[data-sp-again]").onclick = () => {
     close();
@@ -528,3 +559,196 @@ function surprise() {
   const pb = el.querySelector("[data-sp-pick]");
   if (pb) pb.onclick = () => togglePick(p, pb).then(renderResults);
 }
+
+
+// ---------- Swipe deck ----------
+// One big card at a time. Swipe (or tap the buttons) left to skip, right to save it for tonight.
+// In a group vote, saving = picking it for the group.
+
+const tonight = new Set(JSON.parse(sessionStorage.getItem("munchies:tonight") || "[]"));
+const saveTonight = () => sessionStorage.setItem("munchies:tonight", JSON.stringify([...tonight]));
+let deckList = [];
+
+function shortHours(p) {
+  const h = p.hours;
+  if (!h.known) return { b: "?", s: "hours not listed" };
+  if (h.always) return { b: "24/7", s: "open all night" };
+  if (h.open === true) {
+    const m = h.label.match(/(\d{1,2}(?::\d\d)?\s?[AP]M)/i);
+    return { b: m ? m[1].replace(":00", "") : "Open", s: h.closingSoon ? "closing soon" : "closes" };
+  }
+  if (h.open === false) return { b: "Closed", s: "right now" };
+  return { b: "?", s: h.label };
+}
+
+function deckCard(p, i, total, cls, noHours) {
+  const h = shortHours(p);
+  const t = travelMin(p);
+  const top = p.topProtein;
+  const goalsSet = hasGoals(state.goals);
+  const fit = goalsSet ? placeItems(p).find((x) => fitsGoals(x, state.goals)) : null;
+  const pick = fit || (state.filters.cats.includes("healthy") && p.healthyPick) || top;
+  let note = "";
+  if (p.closedReports) note = `<p class="deck-note warn">Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}. Check before you go.</p>`;
+  else if (noHours) note = `<p class="deck-note warn">Its hours aren't listed, so it might be closed. Check before you go.</p>`;
+  else if (p.hours.open === true && p.hours.minutesLeft != null && p.hours.minutesLeft <= 60)
+    note = `<p class="deck-note warn">Closes in ${p.hours.minutesLeft} min and it's ${travelText(p)} away.${t + 5 >= p.hours.minutesLeft ? " You might not make it." : ""}</p>`;
+  else {
+    const bits = [p.chain ? "Chain" : "Local spot", p.kind === "sit" ? "sit-down" : "fast food"];
+    if (p.driveThrough) bits.push("drive-thru");
+    if (p.diets?.length) bits.push(p.diets.map((d) => DIETS.find((x) => x.key === d)?.label.replace(/^\S+\s/, "").toLowerCase()).filter(Boolean).join(", ") + " options");
+    if (p.hoursSource === "community") bits.push("hours added by users");
+    note = `<p class="deck-note">${esc(bits.join(" · "))}</p>`;
+  }
+  return `
+    <a class="deck-card ${cls} c${i % 5}" href="#/place/${esc(p.id)}" data-deck-id="${esc(p.id)}" draggable="false">
+      <span class="deck-stamp save">${state.picking ? "PICK" : "SAVE"}</span><span class="deck-stamp skip">NOPE</span>
+      <div class="deck-count">${i + 1} of ${total} · ${esc(p.hours.label)}</div>
+      <div class="deck-name">${esc(p.name)}</div>
+      <div class="deck-cats">${esc(catText(p.categories))}</div>
+      ${note}
+      <div class="deck-facts">
+        <div class="deck-fact"><b>${t} min</b><span>${p.distance.toFixed(1)} mi ${state.travel === "walk" ? "walk" : "drive"}</span></div>
+        <div class="deck-fact"><b>~$${Math.round(p.mealPrice)}</b><span>per meal${p.mealPriceEstimated ? " (guess)" : ""}</span></div>
+        <div class="deck-fact"><b>${top ? `${Math.round(top.p)} g` : "—"}</b><span>${top ? "protein, best item" : "menu not added yet"}</span></div>
+        <div class="deck-fact"><b>${esc(h.b)}</b><span>${esc(h.s)}</span></div>
+      </div>
+      ${
+        pick
+          ? `<div class="deck-pick">${fit ? "Fits your goals: " : "Get the "}<b>${esc(pick.name)}</b>: ${Math.round(pick.p)} g protein, ${pick.cal} cal${pick.price ? `, ${money(pick.price)}` : ""}</div>`
+          : `<div class="deck-pick">Tap for hours, directions and delivery links</div>`
+      }
+    </a>`;
+}
+
+function deckHtml(all, maybeIds) {
+  deckList = all;
+  const sig = all.map((p) => p.id).join(",");
+  if (state.deckSig !== sig) {
+    state.deckSig = sig;
+    state.deckPos = 0;
+  }
+  const pos = Math.min(state.deckPos || 0, all.length);
+  const savedHere = all.filter((p) => tonight.has(p.id));
+  const side = `
+    <aside class="deck-col deck-side">
+      <h2>Up next</h2>
+      <div class="saved-list">${
+        all.slice(pos + 1, pos + 5).map((p) => `<a href="#/place/${esc(p.id)}">${esc(p.name)} <small>${p.distance.toFixed(1)} mi · ~$${Math.round(p.mealPrice)}</small></a>`).join("") ||
+        `<p class="muted">That's the last one.</p>`
+      }</div>
+    </aside>`;
+  const right = `
+    <aside class="deck-col deck-side">
+      <h2>${state.picking ? "Your picks" : "Saved tonight"}</h2>
+      <div class="saved-list">${
+        (state.picking ? all.filter((p) => state.myPicks.has(p.id)) : savedHere)
+          .map((p) => `<a href="#/place/${esc(p.id)}">${esc(p.name)} <small>${p.distance.toFixed(1)} mi · ~$${Math.round(p.mealPrice)}</small></a>`)
+          .join("") || `<p class="muted">Swipe right on anything that sounds good and it shows up here.</p>`
+      }</div>
+      ${
+        state.picking
+          ? ""
+          : `<div class="side-box"><b>Can't decide as a group?</b><p class="small">Start a vote in a group: everyone picks their favorites and Munchies finds the winner.</p><a href="#/groups">Go to groups →</a></div>`
+      }
+    </aside>`;
+  if (!all.length)
+    return `<div class="deck-done"><h2>Nothing matches</h2><p class="muted">Try a bigger distance or fewer filters.</p><button class="btn ghost" data-action="reset-filters">Reset filters</button></div>`;
+  if (pos >= all.length) {
+    const saved = savedHere.length;
+    return `<div class="deck-done"><h2>That's everything nearby</h2>
+      <p class="muted">${saved ? `You saved ${saved} place${saved === 1 ? "" : "s"}.` : "Nothing caught your eye?"}</p>
+      <div class="row center"><button class="btn" data-action="deck-restart">Start over</button><button class="btn ghost" data-viewmode="list">See them as a list</button></div>
+      ${saved ? `<div class="saved-list" style="max-width:420px;margin:1.5rem auto 0">${savedHere.map((p) => `<a href="#/place/${esc(p.id)}">${esc(p.name)} <small>${p.distance.toFixed(1)} mi</small></a>`).join("")}</div>` : ""}</div>`;
+  }
+  const cards = [pos + 2, pos + 1, pos]
+    .filter((i) => i < all.length)
+    .map((i) => deckCard(all[i], i, all.length, i === pos ? "top" : i === pos + 1 ? "back1" : "back2", maybeIds.has(all[i].id)))
+    .join("");
+  const cur = all[pos];
+  const isSaved = state.picking ? state.myPicks.has(cur.id) : tonight.has(cur.id);
+  return `
+    <div class="deck-wrap">
+      ${side}
+      <section class="deck-col">
+        <div class="deck" id="deck">${cards}</div>
+        <div class="deck-btns">
+          <button class="round" data-action="deck-skip" aria-label="Skip">✕</button>
+          <a class="btn" href="#/place/${esc(cur.id)}">Let's go</a>
+          <button class="round ${isSaved ? "on" : ""}" data-action="deck-save" aria-label="${state.picking ? "Pick for the group" : "Save for tonight"}">♥</button>
+        </div>
+        <p class="deck-hint">Swipe left to skip, right to ${state.picking ? "pick it for the group" : "save"}${pos ? ` · <button class="link" data-action="deck-back">go back</button>` : ""}</p>
+      </section>
+      ${right}
+    </div>`;
+}
+
+async function deckMove(dir) {
+  const card = $(".deck-card.top");
+  const p = deckList[state.deckPos || 0];
+  if (!card || !p) return;
+  if (dir === "right") {
+    if (state.picking) {
+      if (!state.myPicks.has(p.id)) await togglePick(p, $("[data-action='deck-save']")).catch(() => {});
+    } else {
+      tonight.add(p.id);
+      saveTonight();
+    }
+  }
+  card.classList.add(dir === "right" ? "gone-right" : "gone-left");
+  state.deckPos = (state.deckPos || 0) + 1;
+  setTimeout(renderResults, 220);
+}
+
+function bindDeck() {
+  const card = $(".deck-card.top");
+  if (!card) return;
+  let x0 = null;
+  let y0 = 0;
+  let dx = 0;
+  let moved = false;
+  const stamps = { save: $(".deck-stamp.save", card), skip: $(".deck-stamp.skip", card) };
+  card.addEventListener("pointerdown", (e) => {
+    x0 = e.clientX;
+    y0 = e.clientY;
+    dx = 0;
+    moved = false;
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (x0 == null) return;
+    dx = e.clientX - x0;
+    if (!moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - y0)) {
+      moved = true;
+      card.classList.add("dragging");
+      card.setPointerCapture?.(e.pointerId);
+    }
+    if (!moved) return;
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    stamps.save.style.opacity = Math.max(0, Math.min(1, dx / 90));
+    stamps.skip.style.opacity = Math.max(0, Math.min(1, -dx / 90));
+  });
+  const end = () => {
+    if (x0 == null) return;
+    x0 = null;
+    if (!moved) return;
+    card.classList.remove("dragging");
+    card.style.transform = "";
+    stamps.save.style.opacity = stamps.skip.style.opacity = 0;
+    if (Math.abs(dx) > 90) deckMove(dx > 0 ? "right" : "left");
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+  // A drag shouldn't count as a tap that opens the place.
+  card.addEventListener("click", (e) => {
+    if (moved) {
+      e.preventDefault();
+      moved = false;
+    }
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (state.view !== "swipe" || !$(".deck-card.top") || e.target.closest("input, textarea, select, .modal-wrap")) return;
+  if (e.key === "ArrowLeft") deckMove("left");
+  if (e.key === "ArrowRight") deckMove("right");
+});

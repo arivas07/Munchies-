@@ -35,11 +35,11 @@ function renderHeader() {
     <a href="#/" class="${is("", "place")}">Find food</a>
     <a href="#/groups" class="${is("groups", "group", "session")} groups-link">Groups</a>
     <a href="#/tracker" class="${is("tracker")}">Tracker</a>
-    ${state.user?.isAdmin ? `<a href="#/admin" class="${is("admin")}" title="Admin">🛠️</a>` : ""}
+    ${state.user?.isAdmin ? `<a href="#/admin" class="${is("admin")}">Admin</a>` : ""}
     ${
       state.user
-        ? `<a href="#/account" class="${is("account")}" title="Account">👤 <span class="who">${state.user.displayName.replace(/[<>&"]/g, "")}</span></a>`
-        : `<a href="#/account" class="${is("account")}" title="Settings">⚙️</a><a class="btn small" href="#/login">Log in</a>`
+        ? `<a href="#/account" class="${is("account")}" title="Your profile"><span class="who">${state.user.displayName.replace(/[<>&"]/g, "")}</span></a>`
+        : `<a href="#/account" class="${is("account")}">Settings</a><a class="btn small" href="#/login">Log in</a>`
     }`;
 }
 

@@ -91,8 +91,8 @@ const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 function installHtml() {
-  if (isInstalled()) return `<p>✅ Munchies is installed on this device.</p>`;
-  if (state.installPrompt) return `<p>Add Munchies to your home screen so it opens like an app.</p><button class="btn" data-act="install">📲 Install Munchies</button>`;
+  if (isInstalled()) return `<p>Munchies is installed on this device.</p>`;
+  if (state.installPrompt) return `<p>Add Munchies to your home screen so it opens like an app.</p><button class="btn" data-act="install">Install Munchies</button>`;
   if (isIos())
     return `<p>On iPhone: open this page in <strong>Safari</strong>, tap the <strong>Share</strong> button, then <strong>Add to Home Screen</strong>.</p>`;
   return `<p>In Chrome or Edge: open the browser menu (⋮) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>`;
@@ -103,7 +103,7 @@ function goalsForm() {
   const v = (k) => (g[k] == null ? "" : g[k]);
   return `
     <form data-form="goals" class="form-grid">
-      <p class="wide muted small">Per meal. Used for <strong>⭐ Best for me</strong> and the "fits your goals" badges. Leave blank for no limit.</p>
+      <p class="wide muted small">Per meal. Used for <strong>Best for me</strong> and the "fits your goals" badges. Leave blank for no limit.</p>
       <label>At least (g protein) <input name="protein" type="number" min="0" max="300" value="${v("protein")}" inputmode="numeric" placeholder="e.g. 35"></label>
       <label>At most (calories) <input name="cal" type="number" min="0" max="5000" value="${v("cal")}" inputmode="numeric" placeholder="e.g. 800"></label>
       <label>At most ($) <input name="price" type="number" min="0" max="200" step="0.5" value="${v("price")}" inputmode="decimal" placeholder="e.g. 12"></label>
@@ -118,27 +118,27 @@ export function renderAccount() {
   const u = state.user;
   const notif = notificationsSupported()
     ? Notification.permission === "granted"
-      ? `<p>✅ Alerts are on. You'll get a notification when someone starts a session, as long as Munchies is open in a tab or installed.</p>`
+      ? `<p>Alerts are on. You'll get a notification when someone starts a session, as long as Munchies is open in a tab or installed.</p>`
       : Notification.permission === "denied"
       ? `<p>Alerts are blocked in your browser settings for this site.</p>`
-      : `<p>Get a notification when someone in your groups starts a session.</p><button class="btn ghost" data-act="notify">🔔 Turn on alerts</button>`
+      : `<p>Get a notification when someone in your groups starts a session.</p><button class="btn ghost" data-act="notify">Turn on alerts</button>`
     : `<p class="muted">This browser doesn't support alerts. On iPhone, install Munchies to your home screen first.</p>`;
 
   view().innerHTML = `
-    <h1>${u ? `👤 ${esc(u.displayName)}` : "Your settings"}</h1>
+    <h1>${u ? `${esc(u.displayName)}` : "Your settings"}</h1>
     ${u ? `<p class="muted">@${esc(u.username)}</p>` : `<p class="muted">You're not logged in. Goals are saved on this device only. <a href="#/login?next=%23%2Faccount">Log in</a> to keep them everywhere.</p>`}
     <section class="panel" id="goals">
-      <h2>🎯 Macro goals</h2>
+      <h2>Macro goals</h2>
       ${goalsForm()}
     </section>
     <section class="panel">
-      <h2>📲 Get the app</h2>
+      <h2>Get the app</h2>
       ${installHtml()}
     </section>
     ${
       u
         ? `<section class="panel">
-            <h2>🔔 Session alerts</h2>
+            <h2>Session alerts</h2>
             ${notif}
           </section>
           <div class="two-col">
@@ -161,18 +161,18 @@ export function renderAccount() {
     ${
       u
         ? `<section class="panel" id="invite-panel">
-      <h2>💌 Invite friends</h2>
+      <h2>Invite friends</h2>
       <p>Share your link with anyone. They can use Munchies right away; they don't have to join a group.</p>
       <div id="invite-box" class="invite-box"><p class="muted small">Making your link…</p></div>
     </section>`
         : ""
     }
     <section class="panel">
-      <h2>💬 Help & feedback</h2>
+      <h2>Help & feedback</h2>
       <div class="row">
-        <button class="btn ghost" data-global="feedback">💬 Send feedback</button>
-        <button class="btn ghost" data-global="tour">❓ How Munchies works</button>
-        ${u?.isAdmin ? `<a class="btn ghost" href="#/admin">🛠️ Admin</a>` : ""}
+        <button class="btn ghost" data-global="feedback">Send feedback</button>
+        <button class="btn ghost" data-global="tour">How Munchies works</button>
+        ${u?.isAdmin ? `<a class="btn ghost" href="#/admin">Admin</a>` : ""}
       </div>
     </section>`;
 
@@ -187,7 +187,7 @@ export function renderAccount() {
     try {
       if (form.dataset.form === "goals") {
         await saveGoals(data);
-        toast("🎯 Goals saved");
+        toast("Goals saved");
       }
       if (form.dataset.form === "password") {
         await api("/account/password", { method: "POST", body: data });
@@ -219,7 +219,7 @@ export function renderAccount() {
       }
       try {
         await navigator.clipboard.writeText(url);
-        toast("🔗 Link copied");
+        toast("Link copied");
       } catch {
         prompt("Copy your invite link:", url);
       }
@@ -227,7 +227,7 @@ export function renderAccount() {
     }
     if (t.dataset.act === "notify") {
       const ok = await enableNotifications();
-      toast(ok ? "🔔 Alerts are on" : "Alerts weren't allowed", ok ? "" : "error");
+      toast(ok ? "Alerts are on" : "Alerts weren't allowed", ok ? "" : "error");
       renderAccount();
     }
   };
@@ -242,10 +242,10 @@ async function loadInvite() {
     box.innerHTML = `
       <input class="invite-url" value="${esc(url)}" readonly aria-label="Your invite link" onclick="this.select()">
       <div class="row">
-        <button class="btn" data-act="share-invite" data-url="${esc(url)}">📤 Send invite</button>
-        <button class="btn ghost" data-act="copy-invite" data-url="${esc(url)}">🔗 Copy link</button>
+        <button class="btn" data-act="share-invite" data-url="${esc(url)}">Send invite</button>
+        <button class="btn ghost" data-act="copy-invite" data-url="${esc(url)}">Copy link</button>
       </div>
-      <p class="muted small">${signups ? `🎉 ${signups} ${signups === 1 ? "person has" : "people have"} signed up with your link.` : "Nobody has signed up with your link yet."}</p>`;
+      <p class="muted small">${signups ? `${signups} ${signups === 1 ? "person has" : "people have"} signed up with your link.` : "Nobody has signed up with your link yet."}</p>`;
   } catch (e) {
     if (box.isConnected) box.innerHTML = `<p class="muted small">Couldn't make your link: ${esc(e.message)}</p>`;
   }

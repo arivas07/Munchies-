@@ -8,7 +8,7 @@ export async function renderAdmin() {
     return;
   }
   const myRender = state.renderId;
-  view().innerHTML = `<h1>🛠️ Admin</h1><div class="card skeleton tall"></div>`;
+  view().innerHTML = `<h1>Admin</h1><div class="card skeleton tall"></div>`;
   let d;
   try {
     d = await api("/admin");
@@ -31,7 +31,7 @@ function draw(d) {
   const s = d.stats;
   const tile = (n, label) => `<div class="stat"><strong>${n}</strong><span>${label}</span></div>`;
   view().innerHTML = `
-    <h1>🛠️ Admin</h1>
+    <h1>Admin</h1>
     <div class="stat-row">
       ${tile(s.users, "users")}${tile(s.newUsers, "new this week")}${tile(s.activeUsers, "active this week")}
       ${tile(s.groups, "groups")}${tile(s.sessionsWeek, "sessions this week")}${tile(s.logsWeek, "meals logged this week")}
@@ -39,7 +39,7 @@ function draw(d) {
     </div>
 
     <section class="panel">
-      <h2>📨 Invite friends to try Munchies</h2>
+      <h2>Invite friends to try Munchies</h2>
       <p class="muted">Makes a link to the website (not a group). People who sign up with it are counted below, and they're asked for feedback.</p>
       <form data-form="invite" class="inline-form">
         <input name="label" maxlength="60" placeholder="Who's it for? (e.g. Jake, gym friends)" aria-label="Who the invite is for">
@@ -51,7 +51,7 @@ function draw(d) {
               .map(
                 (i) => `<li>
                   <div><strong>${i.label === "personal" ? `${esc(i.by_name || "Someone")}'s personal link` : esc(i.label || "Invite")}</strong> · <code>${esc(i.code)}</code><div class="muted small">${i.signups} signed up · made ${fmtDate(i.created_at)}</div></div>
-                  <div class="row"><button class="btn small ghost" data-share-invite="${esc(i.code)}">📤 Share</button>${del("invites", i.code)}</div>
+                  <div class="row"><button class="btn small ghost" data-share-invite="${esc(i.code)}">Share</button>${del("invites", i.code)}</div>
                 </li>`
               )
               .join("")}</ul>`
@@ -60,7 +60,7 @@ function draw(d) {
     </section>
 
     ${section(
-      "💬 Feedback",
+      "Feedback",
       d.feedback.length,
       d.feedback.length
         ? `<ul class="list">${d.feedback
@@ -74,7 +74,7 @@ function draw(d) {
     )}
 
     ${section(
-      "⚑ Reports",
+      "Reports",
       d.reports.length,
       d.reports.length
         ? `<ul class="list">${d.reports
@@ -87,13 +87,13 @@ function draw(d) {
     )}
 
     ${section(
-      "👎 Flagged as not accurate",
+      "Flagged as not accurate",
       d.flagged.length,
       d.flagged.length
         ? `<ul class="list">${d.flagged
             .map(
               (v) => `<li><div>${placeLink(v.place_id, v.place_name)} · ${v.item === "hours" ? "Hours" : esc(v.item.replace(/^c\d+$/, "a community item"))}
-                <div class="muted small">👍 ${v.up} · 👎 ${v.down} · last vote ${fmtDate(v.last)}</div></div>
+                <div class="muted small">${v.up} said right · ${v.down} said wrong · last vote ${fmtDate(v.last)}</div></div>
                 <button class="link small" data-reset-votes data-place="${esc(v.place_id)}" data-item="${esc(v.item)}">Reset votes</button></li>`
             )
             .join("")}</ul>`
@@ -101,7 +101,7 @@ function draw(d) {
     )}
 
     ${section(
-      "🍽️ Community menu items",
+      "Community menu items",
       d.items.length,
       d.items.length
         ? `<ul class="list">${d.items
@@ -114,7 +114,7 @@ function draw(d) {
     )}
 
     ${section(
-      "🕒 Community hours",
+      "Community hours",
       d.hours.length,
       d.hours.length
         ? `<ul class="list">${d.hours
@@ -127,11 +127,11 @@ function draw(d) {
     )}
 
     ${section(
-      "👤 Users",
+      "Users",
       d.users.length,
       `<ul class="list">${d.users
         .map(
-          (u) => `<li><div><strong>${esc(u.display_name)}</strong> @${esc(u.username)}${u.is_admin ? " · 🛠️ admin" : ""}
+          (u) => `<li><div><strong>${esc(u.display_name)}</strong> @${esc(u.username)}${u.is_admin ? " · admin" : ""}
             <div class="muted small">Joined ${fmtDate(u.created_at)} · ${u.groups} group${u.groups === 1 ? "" : "s"}${u.invite_code ? ` · invite ${esc(u.invite_code)}` : ""}</div></div></li>`
         )
         .join("")}</ul>`

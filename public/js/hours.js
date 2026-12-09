@@ -133,6 +133,6 @@ export function weekLines(week) {
   const order = [1, 2, 3, 4, 5, 6, 0];
   return order.map((d) => ({
     day: DAY_KEYS[d],
-    text: week[d].length ? week[d].map(([s, e]) => `${fmtTime(s)} – ${fmtTime(e)}`).join(", ") : "Closed",
+    text: week[d].length ? week[d].map(([s, e]) => (e - s >= 1440 ? "Open 24 hours" : `${fmtTime(s)} – ${fmtTime(e)}`)).join(", ") : "Closed",
   }));
 }

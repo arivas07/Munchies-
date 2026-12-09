@@ -95,7 +95,7 @@ function tickCountdown(refresh) {
   const d = state.lastSession;
   if (!el || !d?.session.endsAt || d.session.status !== "open") return;
   const left = d.session.endsAt - Date.now();
-  el.textContent = left > 0 ? `⏱ ${fmtLeft(left)} left to vote` : "⏱ Time's up! Locking in the winner…";
+  el.textContent = left > 0 ? `${fmtLeft(left)} left to vote` : "Time's up! Locking in the winner…";
   el.classList.toggle("urgent", left < 60000);
   if (left <= 0 && !el.dataset.done) {
     el.dataset.done = "1";
@@ -113,7 +113,7 @@ function driversHtml(d) {
     : `${d.seats} seats for ${d.riders} people. Everyone fits.`;
   return `
     <section class="panel">
-      <h2>🚗 Who's driving?</h2>
+      <h2>Who's driving?</h2>
       ${d.drivers.length ? `<p>${d.drivers.map((x) => `<strong>${esc(x.name)}</strong> (${x.seats} seat${x.seats === 1 ? "" : "s"} incl. driver)`).join(", ")}</p>` : ""}
       <p class="muted ${needed && d.drivers.length ? "warn-text" : ""}">${status}</p>
       <label class="row">I'm driving:
@@ -146,7 +146,7 @@ function playSpin(d, refresh) {
   spinning = true;
   const box = document.createElement("div");
   box.className = "modal-wrap";
-  box.innerHTML = `<div class="modal center"><h2>🎡 Tiebreaker!</h2>${wheelHtml(tied.map((t) => t.name))}<p class="spin-result muted">Spinning…</p></div>`;
+  box.innerHTML = `<div class="modal center"><h2>Tiebreaker!</h2>${wheelHtml(tied.map((t) => t.name))}<p class="spin-result muted">Spinning…</p></div>`;
   document.body.appendChild(box);
   const wheel = box.querySelector(".wheel");
   const seg = 360 / tied.length;
@@ -194,19 +194,19 @@ function draw(d, refresh) {
       <div>
         <h1>${esc(d.session.title || "Where are we eating?")}</h1>
         <div class="meta">${open ? `<span class="live">● Live</span> · ` : ""}${picked} of ${d.members.length} have picked · updates automatically</div>
-        ${d.session.budget ? `<div class="meta">💵 Budget: ${dollars(d.session.budget)} or less</div>` : ""}
+        ${d.session.budget ? `<div class="meta">Budget: ${dollars(d.session.budget)} or less</div>` : ""}
         ${open && d.session.endsAt ? `<div class="countdown" id="countdown"></div>` : ""}
       </div>
       <div class="place-actions">
         ${open ? `<button class="btn" data-act="pick-more">+ Add my picks</button>` : `<button class="btn ghost" data-act="reopen">Reopen voting</button>`}
-        ${d.group.inviteCode ? `<button class="btn ghost" data-act="share">📤 Share</button>` : ""}
+        ${d.group.inviteCode ? `<button class="btn ghost" data-act="share">Share</button>` : ""}
       </div>
     </section>
 
     ${
       !open
         ? `<section class="panel highlight decided">
-            <h2>${d.session.finalPlaceName ? `🎉 Decided: ${esc(d.session.finalPlaceName)}` : "Session ended"}</h2>
+            <h2>${d.session.finalPlaceName ? `Decided: ${esc(d.session.finalPlaceName)}` : "Session ended"}</h2>
             ${winner ? `<div class="row">${dirLink(winner.info)}<a class="btn small ghost" href="#/place/${esc(winner.placeId)}">Menu & macros</a></div>` : ""}
             ${
               d.session.finalPlaceId
@@ -226,11 +226,11 @@ function draw(d, refresh) {
 
     ${
       isTie
-        ? `<div class="tie-banner">🤝 It's a tie between ${d.ranked
+        ? `<div class="tie-banner">It's a tie between ${d.ranked
             .filter((r) => d.tiedIds.includes(r.placeId))
             .map((r) => `<strong>${esc(r.name)}</strong>`)
             .join(" and ")}.
-            <button class="btn small" data-act="spin">🎡 ${d.spin ? "Spin again" : "Spin the wheel"}</button></div>`
+            <button class="btn small" data-act="spin">${d.spin ? "Spin again" : "Spin the wheel"}</button></div>`
         : ""
     }
 
@@ -253,7 +253,7 @@ function draw(d, refresh) {
             <div class="row">
               ${open ? `<button class="btn small" data-act="decide" data-place="${esc(r.placeId)}" data-name="${esc(r.name)}">Let's go here</button>` : ""}
               ${dirLink(r.info)}
-              ${open ? `<button class="link danger small" data-act="veto" data-place="${esc(r.placeId)}" data-name="${esc(r.name)}">🚫 Veto</button>` : ""}
+              ${open ? `<button class="link danger small" data-act="veto" data-place="${esc(r.placeId)}" data-name="${esc(r.name)}">Veto</button>` : ""}
             </div>
           </div>
         </div>`
@@ -265,12 +265,12 @@ function draw(d, refresh) {
         d.vetoes.length
           ? `<div class="vetoes">${d.vetoes
               .map(
-                (v) => `<div class="veto">🚫 <s>${esc(v.name)}</s> vetoed by ${esc(v.by)}
+                (v) => `<div class="veto"><s>${esc(v.name)}</s> vetoed by ${esc(v.by)}
                   ${open && v.userId === d.me.id ? `<button class="link small" data-act="unveto">Undo</button>` : ""}</div>`
               )
               .join("")}</div>`
           : open
-          ? `<p class="muted small">Everyone gets one 🚫 veto per session to knock a place out.</p>`
+          ? `<p class="muted small">Everyone gets one veto per session to knock a place out.</p>`
           : ""
       }
     </section>
