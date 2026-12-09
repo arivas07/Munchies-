@@ -8,6 +8,8 @@ import {
 } from "../core.js";
 import { renderMap, destroyMap } from "../map.js";
 import { tasteFor } from "../taste.js";
+import { ensureCollege, cardMatch, nearCampus } from "../college.js";
+import { watchPicking, decideForUs } from "../matches.js";
 
 const FETCH_RADII = [3, 5, 10, 15];
 const fetchRadiusFor = (d) => FETCH_RADII.find((r) => r >= d) || 15;
@@ -105,6 +107,7 @@ function filtersHtml() {
       ${chip("toggle", "late", "Open late", f.late)}
       <button class="chip ${under10 ? "on" : ""}" data-action="under10" aria-pressed="${under10}">Under $10</button>
       ${chip("toggle", "protein", "30g+ protein", f.protein)}
+      ${state.college && nearCampus(state.loc, 5) ? chip("toggle", "card", `Takes ${esc(state.college.short)}`, f.card) : ""}
       ${chip("toggle", "favs", "Favorites", f.favs)}
       <button class="chip" data-action="surprise">Surprise me</button>
       <button class="chip ${state.filtersOpen ? "on" : ""}" data-action="toggle-filters" aria-expanded="${!!state.filtersOpen}">More filters${n ? ` (${n})` : ""}</button>
@@ -182,7 +185,9 @@ function applyFilters(list, f) {
   if (f.macros) out = out.filter((p) => p.hasMenu);
   if (f.protein) out = out.filter((p) => p.topProtein && p.topProtein.p >= 30);
   if (f.driveThru) out = out.filter((p) => p.driveThrough);
+  for (const p of out) p.card = cardMatch(p);
   if (f.favs) out = out.filter((p) => state.favorites.has(p.id));
+  if (f.card && state.college) out = out.filter((p) => p.card);
   if (f.cats.length) out = out.filter((p) => p.categories.some((c) => f.cats.includes(c)));
   if (f.diets.length) out = out.filter((p) => f.diets.every((d) => p.diets.includes(d)));
 
@@ -255,6 +260,7 @@ function placeCard(p) {
         <div class="meta">${catText(p.categories)}</div>
         <div class="meta">${p.distance.toFixed(1)} mi · ${travelText(p)} · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">drive-thru</span>` : ""}</div>
         ${statusLine(p)}
+        ${p.card ? `<div class="money-badge">Takes ${esc(state.college.label)}</div>` : ""}
         ${p.taste?.reason ? `<div class="taste-line ${p.taste.history < 0 ? "neg" : ""}">${p.taste.history < 0 ? "" : "★ "}${esc(p.taste.reason)}</div>` : ""}
         ${p.closedReports ? `<div class="status closed small">Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
         ${macro}
@@ -286,6 +292,7 @@ function renderResults() {
     return;
   }
   const { list, maybe } = applyFilters(state.places, state.filters);
+  state.shownPlaces = list.length ? list : maybe; // other options for the group wheel
   const f = state.filters;
   const openWord = f.openNow || f.late || nightOn() ? (f.late || nightOn() ? " open late" : " open now") : "";
   const sub = $("#find-sub");
@@ -372,7 +379,18 @@ export function renderDiscover() {
     <div id="picking-slot">${pickingBanner()}</div>
     ${state.loc ? filtersHtml() + `<div class="results-meta" id="results-meta"></div><div id="results" class="grid"></div>` : ""}`;
   bind();
-  if (state.picking) syncPicks().then(renderResults);
+  if (state.picking) {
+    syncPicks().then(renderResults);
+    watchPicking(() => {
+      refreshPickingBanner();
+      renderResults();
+    });
+  }
+  if (state.user?.college && state.college?.key !== state.user.college)
+    ensureCollege().then(() => {
+      redrawFilters();
+      renderResults();
+    });
   loadPlaces();
 }
 
@@ -462,7 +480,10 @@ function bind() {
       return renderDiscover();
     }
     else if (a === "toggle-filters") state.filtersOpen = !state.filtersOpen;
-    else if (a === "change-loc") {
+    else if (a === "decide-for-us") {
+      const { list } = applyFilters(state.places, state.filters);
+      return decideForUs(list);
+    } else if (a === "change-loc") {
       state.locOpen = !state.locOpen;
       return renderDiscover();
     } else if (a === "under10") f.maxPrice = f.maxPrice <= 10 ? 100 : 10;
@@ -620,6 +641,7 @@ function deckCard(p, i, total, cls, noHours) {
       <div class="deck-count">${i + 1} of ${total} · ${esc(p.hours.label)}</div>
       <div class="deck-name">${esc(p.name)}</div>
       <div class="deck-cats">${esc(catText(p.categories))}</div>
+      ${p.card ? `<div class="money-badge on-color">Takes ${esc(state.college.label)}</div>` : ""}
       ${note}
       <div class="deck-facts">
         <div class="deck-fact"><b>${t} min</b><span>${p.distance.toFixed(1)} mi ${state.travel === "walk" ? "walk" : "drive"}</span></div>

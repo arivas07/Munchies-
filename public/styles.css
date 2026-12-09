@@ -529,3 +529,22 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .chip:focus-visib
 .deck-note.taste { background: rgba(0,0,0,.22); border-radius: 12px; padding: .5rem .7rem; font-size: 1rem; font-weight: 700; }
 .taste-line { font-size: .86rem; font-weight: 700; color: var(--accent-2); }
 .taste-line.neg { color: var(--muted); font-weight: 500; }
+
+/* ---------- campus money (Zagbucks etc.) ---------- */
+.money-badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; background: var(--mustard); color: var(--ink); letter-spacing: .01em; }
+.money-badge.on-color { align-self: flex-start; margin-top: .6rem; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.money-panel { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .5rem 0 1rem; }
+.college-q { border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; display: grid; gap: .4rem; }
+.college-q legend { font-weight: 700; padding: 0 .25rem; }
+.college-q label.inline { display: inline-flex; gap: .35rem; align-items: center; margin-right: 1rem; font-weight: 400; }
+.college-q .college-pick[hidden] { display: none; }
+.admin-tag { display: inline-flex; gap: .25rem; align-items: center; background: var(--card2); border-radius: 999px; padding: .1rem .5rem; margin: .15rem .2rem 0 0; }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .5rem; }
+
+/* ---------- match vote ---------- */
+.proposal .kicker { font-family: var(--head); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-size: .9rem; }
+.proposal-name { font-family: var(--head); font-size: clamp(1.6rem, 6vw, 2.3rem); margin: 0; line-height: 1.05; }
+.proposal-btns { display: grid; gap: .5rem; width: 100%; }
+.proposal-btns .btn { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.proposal-btns .btn.mine { outline: 3px solid var(--ink); outline-offset: 2px; }
+.proposal-btns .tally { font-weight: 800; min-width: 1.6em; text-align: center; background: rgba(0,0,0,.12); border-radius: 999px; padding: 0 .4rem; }

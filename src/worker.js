@@ -70,6 +70,8 @@ async function route(req, env, url) {
   if (method === "GET" && a === "nearby" && !b) return nearbyGet(url, db);
   if (method === "POST" && a === "nearby" && !b) return nearbyPut(req, db, url);
   if (method === "POST" && a === "diag" && !b) return saveDiag(req, db);
+  if (a === "colleges" && !b && method === "GET") return listColleges(db);
+  if (a === "colleges" && b && c === "places" && !parts[3] && method === "GET") return collegePlaces(db, str(b, 40));
   const user = await currentUser(req, db);
   if (method === "GET" && a === "me") return json({ user: user ? publicUser(user, true) : null });
   if (a === "places" && b === "summary" && method === "POST") return placesSummary(req, db);
@@ -87,9 +89,13 @@ async function route(req, env, url) {
   if (a === "invite" && !b && (method === "GET" || method === "POST")) return myInvite(db, user);
   if (a === "account") {
     if (b === "goals" && method === "PUT") return saveGoals(req, db, user);
+    if (b === "college" && method === "PUT") return setCollege(req, db, user);
     if (b === "password" && method === "POST") return changePassword(req, db, user);
     if (b === "recovery" && method === "POST") return newRecoveryCode(req, db, user);
   }
+
+  if (a === "colleges" && b && c === "places" && method === "POST") return addCollegePlace(req, db, user, str(b, 40));
+  if (a === "colleges" && b && c === "places" && parts[3] && method === "DELETE") return removeCollegePlace(db, user, str(b, 40), toId(parts[3]));
 
   if (a === "favorites") {
     if (!b && method === "GET") return listFavorites(db, user);
@@ -142,6 +148,9 @@ async function route(req, env, url) {
     if (c === "driver" && method === "POST") return setDriver(req, db, user, sessionId);
     if (c === "spin" && method === "POST") return spin(db, user, sessionId);
     if (c === "rate" && method === "POST") return rate(req, db, user, sessionId);
+    if (c === "join" && method === "POST") return joinSession(db, user, sessionId);
+    if (c === "propose" && method === "POST") return propose(req, db, user, sessionId);
+    if (c === "proposal" && method === "POST") return voteProposal(req, db, user, sessionId);
   }
 
   throw new HttpError(404, "Not found.");
@@ -281,7 +290,9 @@ const publicUser = (u, withGoals = false) => ({
   id: u.id,
   username: u.username,
   displayName: u.display_name,
-  ...(withGoals ? { goals: parseJson(u.goals), hasRecovery: Boolean(u.recovery_hash), isAdmin: Boolean(u.is_admin) } : {}),
+  ...(withGoals
+    ? { goals: parseJson(u.goals), hasRecovery: Boolean(u.recovery_hash), isAdmin: Boolean(u.is_admin), college: u.college || null }
+    : {}),
 });
 
 // Login rate limiting: too many failed tries for a username or from one network locks it for 15 minutes.
@@ -326,7 +337,7 @@ function checkPassword(password) {
 }
 
 async function signup(req, db) {
-  const { username, password, displayName, inviteCode } = await body(req);
+  const { username, password, displayName, inviteCode, college } = await body(req);
   const name = str(username, 40);
   if (!/^[a-zA-Z0-9_.]{3,20}$/.test(name))
     throw new HttpError(400, "Username must be 3–20 letters, numbers, dots or underscores.");
@@ -343,6 +354,10 @@ async function signup(req, db) {
     .bind(name, display, hash, salt, now(), recovery.hash)
     .run();
   const id = res.meta.last_row_id;
+  if (college) {
+    const c = await db.prepare("SELECT key FROM colleges WHERE key = ?").bind(str(college, 40)).first();
+    if (c) await db.prepare("UPDATE users SET college = ? WHERE id = ?").bind(c.key, id).run();
+  }
   if (inviteCode) {
     const inv = await inviteInfo(db, inviteCode);
     if (inv) await db.prepare("UPDATE users SET invite_code = ? WHERE id = ?").bind(inv.code, id).run();
@@ -988,6 +1003,184 @@ const sessionSummary = (s) => ({
   closedAt: s.closed_at,
 });
 
+// ---------- swipe matches, "Decide for us", and the group wheel ----------
+// "Everyone" = the people swiping in this session. When all of them (2 or more) swipe right on the same
+// place, it's a match: it goes up for a vote (keep swiping / let's go / spin the wheel). "Decide for us"
+// puts a place up for the same vote. Majority wins; if everyone has voted without one, the most votes win
+// and a tie spins the wheel.
+
+const CHOICES = ["accept", "continue", "wheel"];
+
+async function addParticipant(db, sessionId, userId) {
+  await db.prepare("INSERT OR IGNORE INTO session_participants (session_id, user_id, joined_at) VALUES (?, ?, ?)").bind(sessionId, userId, now()).run();
+}
+
+async function participantIds(db, sessionId) {
+  const { results } = await db.prepare("SELECT user_id FROM session_participants WHERE session_id = ?").bind(sessionId).all();
+  return results.map((r) => r.user_id);
+}
+
+async function joinSession(db, user, sessionId) {
+  await requireOpen(db, user, sessionId);
+  await addParticipant(db, sessionId, user.id);
+  return json({ ok: true });
+}
+
+async function setProposal(db, sessionId, p) {
+  // Only one proposal at a time: the update only happens if nothing is up for a vote.
+  const at = now();
+  const r = await db
+    .prepare(
+      `UPDATE food_sessions SET proposal_place_id = ?, proposal_place_name = ?, proposal_info = ?, proposal_source = ?, proposal_reason = ?, proposal_at = ?,
+       spin_options = NULL WHERE id = ? AND status = 'open' AND proposal_place_id IS NULL`
+    )
+    .bind(p.placeId, p.name, p.info || null, p.source, p.reason || null, at, sessionId)
+    .run();
+  return r.meta?.changes > 0;
+}
+
+async function checkMatch(db, sessionId, pid) {
+  const people = await participantIds(db, sessionId);
+  if (people.length < 2) return false;
+  const [pickers, dismissed, vetoed] = await Promise.all([
+    db.prepare("SELECT user_id, place_name, place_info FROM picks WHERE session_id = ? AND place_id = ?").bind(sessionId, pid).all(),
+    db.prepare("SELECT 1 FROM session_dismissed WHERE session_id = ? AND place_id = ?").bind(sessionId, pid).first(),
+    db.prepare("SELECT 1 FROM vetoes WHERE session_id = ? AND place_id = ?").bind(sessionId, pid).first(),
+  ]);
+  if (dismissed || vetoed) return false;
+  const who = new Set(pickers.results.map((r) => r.user_id));
+  if (!people.every((id) => who.has(id))) return false;
+  const row = pickers.results[0];
+  return setProposal(db, sessionId, {
+    placeId: pid,
+    name: row.place_name,
+    info: row.place_info,
+    source: "match",
+    reason: `All ${people.length} of you swiped right`,
+  });
+}
+
+// Other places for the wheel, sent by the app (what's showing on that person's screen).
+function altList(v) {
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  for (const a of v.slice(0, 8)) {
+    try {
+      out.push({ placeId: placeId(a.placeId), name: str(a.name, 100) || "Place" });
+    } catch {}
+  }
+  return out.length ? JSON.stringify(out) : null;
+}
+
+async function saveAlts(db, session, alts) {
+  if (alts) await db.prepare("UPDATE food_sessions SET spin_options = ? WHERE id = ? AND proposal_at = ?").bind(alts, session.id, session.proposal_at).run();
+}
+
+async function propose(req, db, user, sessionId) {
+  await requireOpen(db, user, sessionId);
+  await addParticipant(db, sessionId, user.id);
+  const b = await body(req);
+  const ok = await setProposal(db, sessionId, {
+    placeId: placeId(b.placeId),
+    name: str(b.name, 100) || "This place",
+    info: infoString(b.info),
+    source: "decide",
+    reason: str(b.reason, 200) || null,
+  });
+  if (!ok) throw new HttpError(409, "Your group is already voting on a place.");
+  const alts = altList(b.alts);
+  if (alts) await db.prepare("UPDATE food_sessions SET spin_options = ? WHERE id = ?").bind(alts, sessionId).run();
+  return json({ ok: true });
+}
+
+async function voteProposal(req, db, user, sessionId) {
+  const { session } = await requireOpen(db, user, sessionId);
+  if (!session.proposal_place_id) throw new HttpError(409, "That vote is already over.");
+  const b = await body(req);
+  const choice = String(b.choice || "");
+  if (!CHOICES.includes(choice)) throw new HttpError(400, "Pick keep swiping, let's go, or spin the wheel.");
+  await addParticipant(db, sessionId, user.id);
+  const alts = altList(b.alts);
+  if (alts && !session.spin_options) {
+    await saveAlts(db, session, alts);
+    session.spin_options = alts;
+  }
+  await db
+    .prepare("INSERT OR REPLACE INTO proposal_votes (session_id, user_id, proposal_at, choice) VALUES (?, ?, ?, ?)")
+    .bind(sessionId, user.id, session.proposal_at, choice)
+    .run();
+  const result = await settleProposal(db, session);
+  return json({ ok: true, result });
+}
+
+async function proposalTally(db, session) {
+  const [people, { results }] = await Promise.all([
+    participantIds(db, session.id),
+    db.prepare("SELECT user_id, choice FROM proposal_votes WHERE session_id = ? AND proposal_at = ?").bind(session.id, session.proposal_at).all(),
+  ]);
+  const total = Math.max(people.length, results.length, 1);
+  const counts = { accept: 0, continue: 0, wheel: 0 };
+  for (const r of results) counts[r.choice]++;
+  return { counts, total, voted: results.length, needed: Math.floor(total / 2) + 1, votes: results };
+}
+
+async function settleProposal(db, session) {
+  const t = await proposalTally(db, session);
+  let winner = CHOICES.find((c) => t.counts[c] >= t.needed);
+  if (!winner && t.voted >= t.total) {
+    const max = Math.max(...Object.values(t.counts));
+    const top = CHOICES.filter((c) => t.counts[c] === max);
+    winner = top.length === 1 ? top[0] : "wheel";
+  }
+  if (!winner) return null;
+  // Only settle once, even if two votes land at the same moment.
+  const claim = await db
+    .prepare("UPDATE food_sessions SET proposal_place_id = NULL WHERE id = ? AND proposal_at = ? AND proposal_place_id IS NOT NULL")
+    .bind(session.id, session.proposal_at)
+    .run();
+  if (!(claim.meta?.changes > 0)) return null;
+  const pid = session.proposal_place_id;
+  const name = session.proposal_place_name;
+  if (winner === "accept") {
+    await db
+      .prepare("UPDATE food_sessions SET status = 'closed', final_place_id = ?, final_place_name = ?, closed_at = ?, spin_options = NULL WHERE id = ?")
+      .bind(pid, name, now(), session.id)
+      .run();
+    return { decision: "accept", name };
+  }
+  if (winner === "continue") {
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO session_dismissed (session_id, place_id) VALUES (?, ?)").bind(session.id, pid),
+      db.prepare("UPDATE food_sessions SET spin_options = NULL WHERE id = ?").bind(session.id),
+    ]);
+    return { decision: "continue" };
+  }
+  // Spin the wheel: this place plus the group's other top picks. Everyone's wheel starts at the same
+  // moment a few seconds from now, so phones that check in a bit later still see it from the start.
+  const { results: picks } = await db
+    .prepare(
+      `SELECT place_id, place_name, COUNT(*) AS n FROM picks WHERE session_id = ?
+       AND place_id NOT IN (SELECT place_id FROM vetoes WHERE session_id = ?)
+       AND place_id NOT IN (SELECT place_id FROM session_dismissed WHERE session_id = ?) GROUP BY place_id ORDER BY n DESC, MIN(created_at) LIMIT 8`
+    )
+    .bind(session.id, session.id, session.id)
+    .all();
+  // The proposed place, then the group's picks, then other places that were on someone's screen.
+  const options = [{ placeId: pid, name }];
+  const add = (placeId, name) => options.length < 6 && !options.some((o) => o.placeId === placeId) && options.push({ placeId, name });
+  for (const p of picks) add(p.place_id, p.place_name);
+  for (const a of parseJson(session.spin_options) || []) add(a.placeId, a.name);
+  const win = options[crypto.getRandomValues(new Uint32Array(1))[0] % options.length];
+  await db
+    .prepare(
+      `UPDATE food_sessions SET spin_place_id = ?, spin_place_name = ?, spin_at = ?, spin_options = ?,
+       status = 'closed', final_place_id = ?, final_place_name = ?, closed_at = ? WHERE id = ?`
+    )
+    .bind(win.placeId, win.name, now() + 4000, JSON.stringify(options), win.placeId, win.name, now(), session.id)
+    .run();
+  return { decision: "wheel", name: win.name };
+}
+
 // ---------- food sessions ----------
 
 async function startSession(req, db, user, groupId) {
@@ -1116,7 +1309,12 @@ async function getSession(db, user, sessionId) {
       .map((p) => ({ placeId: p.place_id, name: p.place_name, info: parseJson(p.place_info) })),
     ranked: st.ranked,
     tiedIds: st.tied.length > 1 ? st.tied.map((t) => t.placeId) : [],
-    spin: session.spin_place_id ? { placeId: session.spin_place_id, name: session.spin_place_name, at: session.spin_at } : null,
+    spin: session.spin_place_id
+      ? { placeId: session.spin_place_id, name: session.spin_place_name, at: session.spin_at, options: parseJson(session.spin_options) }
+      : null,
+    proposal: await proposalView(db, session, user, st.nameOf),
+    dismissed: (await db.prepare("SELECT place_id FROM session_dismissed WHERE session_id = ?").bind(session.id).all()).results.map((r) => r.place_id),
+    participants: (await participantIds(db, session.id)).length,
     vetoes: [...st.vetoed.values()],
     myVeto: [...st.vetoed.values()].find((v) => v.userId === user.id) || null,
     drivers: st.drivers.map((d) => ({ id: d.user_id, name: st.nameOf[d.user_id] || "Someone", seats: d.seats })),
@@ -1130,6 +1328,25 @@ async function getSession(db, user, sessionId) {
     suggestions: st.suggestions,
     me: publicUser(user),
   });
+}
+
+async function proposalView(db, session, user, nameOf) {
+  if (!session.proposal_place_id || session.status !== "open") return null;
+  const t = await proposalTally(db, session);
+  const mine = t.votes.find((v) => v.user_id === user.id);
+  return {
+    placeId: session.proposal_place_id,
+    name: session.proposal_place_name,
+    info: parseJson(session.proposal_info),
+    source: session.proposal_source,
+    reason: session.proposal_reason,
+    at: session.proposal_at,
+    counts: t.counts,
+    total: t.total,
+    needed: t.needed,
+    mine: mine?.choice || null,
+    voters: t.votes.map((v) => ({ name: nameOf[v.user_id] || "Someone", choice: v.choice })),
+  };
 }
 
 async function requireOpen(db, user, sessionId) {
@@ -1156,7 +1373,9 @@ async function addPick(req, db, user, sessionId) {
     )
     .bind(sessionId, user.id, pid, placeName, infoString(info), now())
     .run();
-  return json({ ok: true });
+  await addParticipant(db, sessionId, user.id);
+  const match = await checkMatch(db, sessionId, pid);
+  return json({ ok: true, match });
 }
 
 async function removePick(db, user, sessionId, pid) {
@@ -1232,7 +1451,7 @@ async function spin(db, user, sessionId) {
   if (st.tied.length < 2) throw new HttpError(400, "There's no tie to break.");
   const pick = st.tied[crypto.getRandomValues(new Uint32Array(1))[0] % st.tied.length];
   await db
-    .prepare("UPDATE food_sessions SET spin_place_id = ?, spin_place_name = ?, spin_at = ? WHERE id = ?")
+    .prepare("UPDATE food_sessions SET spin_place_id = ?, spin_place_name = ?, spin_at = ?, spin_options = NULL WHERE id = ?")
     .bind(pick.placeId, pick.name, now(), sessionId)
     .run();
   return json({ spin: { placeId: pick.placeId, name: pick.name } });
@@ -1423,6 +1642,14 @@ async function adminOverview(db) {
       `SELECT i.code, i.label, i.created_at, c.display_name AS by_name, (SELECT COUNT(*) FROM users u WHERE u.invite_code = i.code) AS signups
        FROM site_invites i LEFT JOIN users c ON c.id = i.created_by ORDER BY i.created_at DESC`
     ),
+    colleges: await all(
+      `SELECT c.key, c.name, c.card_name, c.nickname, c.radius_mi, (SELECT COUNT(*) FROM users u WHERE u.college = c.key) AS students
+       FROM colleges c ORDER BY c.name`
+    ),
+    collegePlaces: await all(
+      `SELECT p.id, p.college_key, p.place_id, p.place_name, p.source, p.created_at, u.display_name AS by_name
+       FROM college_places p LEFT JOIN users u ON u.id = p.added_by ORDER BY p.created_at DESC LIMIT 300`
+    ),
     users: await all(
       `SELECT u.id, u.username, u.display_name, u.created_at, u.is_admin, u.invite_code,
          (SELECT COUNT(*) FROM group_members g WHERE g.user_id = u.id) AS groups
@@ -1434,6 +1661,33 @@ async function adminOverview(db) {
 async function adminAction(req, db, admin, method, parts, url) {
   const [, kind, id] = parts;
   if (method === "GET" && !kind) return adminOverview(db);
+  if (method === "POST" && kind === "colleges") {
+    const b = await body(req);
+    const name = str(b.name, 100);
+    const card = str(b.cardName, 60);
+    const lat = Number(b.lat);
+    const lon = Number(b.lon);
+    if (!name || !card || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(400, "Name, money name and location are needed.");
+    const key = name.toLowerCase().replace(/\b(university|college|of|the|at)\b/g, "").replace(/[^a-z0-9]+/g, "").slice(0, 30) || "college" + now();
+    await db
+      .prepare("INSERT OR REPLACE INTO colleges (key, name, card_name, nickname, lat, lon, radius_mi, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(key, name, card, str(b.nickname, 60) || null, lat, lon, Math.min(15, Math.max(1, Number(b.radiusMi) || 3)), now())
+      .run();
+    return json({ key }, 201);
+  }
+  if (method === "POST" && kind === "college-places") {
+    // Official list: matches every place with this name near campus.
+    const b = await body(req);
+    const name = str(b.name, 100);
+    const key = str(b.college, 40);
+    const nameKey = name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+    if (!nameKey || !(await db.prepare("SELECT 1 FROM colleges WHERE key = ?").bind(key).first())) throw new HttpError(400, "Pick a college and a place name.");
+    await db
+      .prepare("INSERT INTO college_places (college_key, name_key, place_name, source, added_by, created_at) VALUES (?, ?, ?, 'official', ?, ?)")
+      .bind(key, nameKey, name, admin.id, now())
+      .run();
+    return json({ ok: true }, 201);
+  }
   if (method === "POST" && kind === "invites") {
     const label = str((await body(req)).label, 60) || null;
     let code;
@@ -1445,7 +1699,7 @@ async function adminAction(req, db, admin, method, parts, url) {
     return json({ code }, 201);
   }
   if (method === "DELETE") {
-    const tables = { items: "menu_items", reports: "reports", hours: "place_hours", feedback: "feedback" };
+    const tables = { items: "menu_items", reports: "reports", hours: "place_hours", feedback: "feedback", "college-places": "college_places" };
     if (tables[kind]) {
       await db.prepare(`DELETE FROM ${tables[kind]} WHERE id = ?`).bind(toId(id)).run();
       return json({ ok: true });
@@ -1625,5 +1879,72 @@ async function saveDiag(req, db) {
     db.prepare("INSERT INTO diag_log (created_at, kind, detail, device) VALUES (?, ?, ?, ?)").bind(now(), kind, JSON.stringify(d).slice(0, 600), `${device}/${browserName}`),
     db.prepare("DELETE FROM diag_log WHERE created_at < ? OR id <= (SELECT MAX(id) FROM diag_log) - 5000").bind(now() - 7 * 86400000),
   ]);
+  return json({ ok: true });
+}
+
+
+// ---------- colleges and campus money ----------
+
+async function listColleges(db) {
+  const { results } = await db.prepare("SELECT key, name, card_name, nickname, lat, lon, radius_mi FROM colleges ORDER BY name").all();
+  return json({
+    colleges: results.map((c) => ({ key: c.key, name: c.name, cardName: c.card_name, nickname: c.nickname, lat: c.lat, lon: c.lon, radiusMi: c.radius_mi })),
+  });
+}
+
+async function collegePlaces(db, key) {
+  const { results } = await db
+    .prepare("SELECT id, place_id, name_key, place_name, source, added_by FROM college_places WHERE college_key = ? ORDER BY created_at DESC LIMIT 1000")
+    .bind(key)
+    .all();
+  return json({ places: results.map((r) => ({ id: r.id, placeId: r.place_id, nameKey: r.name_key, name: r.place_name, source: r.source, addedBy: r.added_by })) });
+}
+
+async function setCollege(req, db, user) {
+  const key = (await body(req)).college;
+  if (!key) {
+    await db.prepare("UPDATE users SET college = NULL WHERE id = ?").bind(user.id).run();
+    return json({ college: null });
+  }
+  const c = await db.prepare("SELECT key FROM colleges WHERE key = ?").bind(str(key, 40)).first();
+  if (!c) throw new HttpError(400, "We don't have that college yet.");
+  await db.prepare("UPDATE users SET college = ? WHERE id = ?").bind(c.key, user.id).run();
+  return json({ college: c.key });
+}
+
+const milesApart = (aLat, aLon, bLat, bLon) => {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat);
+  const dLon = toRad(bLon - aLon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(h));
+};
+
+// A student marks a place near their campus as taking their school's money.
+async function addCollegePlace(req, db, user, key) {
+  const college = await db.prepare("SELECT * FROM colleges WHERE key = ?").bind(key).first();
+  if (!college) throw new HttpError(404, "Unknown college.");
+  if (user.college !== key && !user.is_admin) throw new HttpError(403, `Only ${college.name} students can mark places for ${college.card_name}.`);
+  const b = await body(req);
+  const pid = placeId(b.placeId);
+  const lat = Number(b.lat);
+  const lon = Number(b.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(400, "Missing location.");
+  if (milesApart(college.lat, college.lon, lat, lon) > college.radius_mi + 2)
+    throw new HttpError(400, `That place is too far from ${college.name} to take ${college.card_name}.`);
+  const exists = await db.prepare("SELECT 1 FROM college_places WHERE college_key = ? AND place_id = ?").bind(key, pid).first();
+  if (!exists)
+    await db
+      .prepare("INSERT INTO college_places (college_key, place_id, place_name, source, added_by, created_at) VALUES (?, ?, ?, 'student', ?, ?)")
+      .bind(key, pid, str(b.name, 100) || "Place", user.id, now())
+      .run();
+  return json({ ok: true }, 201);
+}
+
+async function removeCollegePlace(db, user, key, id) {
+  const row = await db.prepare("SELECT * FROM college_places WHERE id = ? AND college_key = ?").bind(id, key).first();
+  if (!row) return json({ ok: true });
+  if (!user.is_admin && row.added_by !== user.id) throw new HttpError(403, "Only the person who added it or the admin can remove it.");
+  await db.prepare("DELETE FROM college_places WHERE id = ?").bind(id).run();
   return json({ ok: true });
 }

@@ -105,6 +105,7 @@ export const DEFAULT_FILTERS = {
   protein: false,
   driveThru: false,
   favs: false,
+  card: false, // takes my college's money
   cats: [],
   diets: [],
   sort: "distance",
@@ -213,6 +214,7 @@ export function pickingBanner() {
         <span class="muted">(${state.myPicks.size} picked)</span>
         ${state.groupTaste ? `<div class="small muted">★ Places your group chose and liked before come first. Places it voted down come last.</div>` : ""}</div>
       <div class="row">
+        <button class="btn small accent" data-action="decide-for-us">Decide for us</button>
         <a class="btn small" href="#/session/${state.picking.sessionId}">Done: see results</a>
         <button class="link" data-action="stop-picking">Stop picking</button>
       </div>
@@ -270,6 +272,8 @@ export async function togglePick(place, btn) {
     } else {
       await api(`/sessions/${sid}/picks`, { method: "POST", body: { placeId: place.id, name: place.name, info: pickInfo(place) } });
       state.myPicks.add(place.id);
+      // A new pick might complete a match: check right away instead of waiting for the next poll.
+      window.dispatchEvent(new Event("munchies:poll"));
     }
   } catch (e) {
     toast(e.message, "error");
@@ -278,7 +282,8 @@ export async function togglePick(place, btn) {
   btn.disabled = false;
   const picked = state.myPicks.has(place.id);
   btn.classList.toggle("picked", picked);
-  btn.textContent = picked ? "✓ Picked" : "+ Pick";
+  if (!btn.classList.contains("round")) btn.textContent = picked ? "✓ Picked" : "+ Pick";
+  else btn.classList.toggle("on", picked);
   refreshPickingBanner();
 }
 
