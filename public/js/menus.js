@@ -121,7 +121,7 @@ export const CHAINS = [
     name: "Panda Express",
     aliases: ["pandaexpress"],
     price: 1,
-    cuisine: "chinese",
+    cuisine: "asian",
     nutritionUrl: "https://www.pandaexpress.com/nutrition",
     items: [
       { cat: "Bowls", name: "Bowl: Grilled Teriyaki Chicken + Super Greens", cal: 390, p: 42, c: 18, f: 16, price: 9.4 },
@@ -695,6 +695,16 @@ export const CHAINS = [
 const DRIVE_THRU = ["mcdonalds", "tacobell", "wendys", "jackinthebox", "raisingcanes", "whataburger", "popeyes", "chickfila", "burgerking", "sonic", "kfc", "arbys", "dunkin", "dairyqueen", "innout", "zaxbys", "deltaco", "culvers"];
 for (const c of CHAINS) c.driveThru = DRIVE_THRU.includes(c.key);
 
+// Chains where it's easy to build a healthy meal (bowls, salads, grilled protein), even if
+// some of their menu isn't: these always count as "Healthy options".
+const HEALTHY_CHAINS = ["chipotle", "qdoba", "cava", "sweetgreen", "pandaexpress", "subway", "chickfila", "tacobell", "panera", "starbucks", "jerseymikes"];
+// Typical price of one person's meal where the menu is priced per slice or per piece.
+const MEAL_PRICE = { dominos: 10, pizzahut: 10, papajohns: 9, littlecaesars: 6, caseys: 8, insomniacookies: 7, dunkin: 6 };
+for (const c of CHAINS) {
+  c.healthy = HEALTHY_CHAINS.includes(c.key);
+  if (MEAL_PRICE[c.key]) c.mealPrice = MEAL_PRICE[c.key];
+}
+
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
 const BY_ALIAS = new Map();
 for (const c of CHAINS) for (const a of c.aliases) BY_ALIAS.set(a, c);
@@ -739,3 +749,18 @@ export function fitsGoals(item, goals) {
 }
 
 export const proteinPerDollar = (i) => (i.price ? i.p / i.price : 0);
+
+// A menu item counts as a healthy option when it's a real meal that's mostly lean protein:
+// at most 700 calories, 20g+ protein, 25%+ of calories from protein and at most 40% from fat.
+export function isHealthyItem(i) {
+  if (!i || !i.cal) return false;
+  return i.cal <= 700 && i.p >= 20 && (i.p * 4) / i.cal >= 0.25 && (i.f * 9) / i.cal <= 0.4;
+}
+
+// The healthiest pick on a menu: highest share of calories from protein, then fewest calories.
+// With loose = true (chains known for healthy options), any meal up to 700 cal with 15g+ protein qualifies.
+export function healthiestItem(items, loose = false) {
+  const ok = (items || []).filter((i) => isHealthyItem(i) || (loose && i.cal && i.cal <= 700 && i.p >= 15));
+  if (!ok.length) return null;
+  return ok.sort((a, b) => b.p / b.cal - a.p / a.cal || a.cal - b.cal)[0];
+}

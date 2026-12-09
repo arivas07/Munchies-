@@ -1,6 +1,6 @@
 // Finding nearby food places using OpenStreetMap data (free, no API key).
 import { parseHours, hoursStatus } from "./hours.js";
-import { findChain, avgPrice, bestProteinItem, placeItems } from "./menus.js";
+import { findChain, avgPrice, bestProteinItem, placeItems, healthiestItem } from "./menus.js";
 
 // Gas stations / 24-hour stores with real hot food, which matter late at night.
 const STORE_BRANDS = "7-Eleven|Wawa|Sheetz|QuikTrip|QT|Casey's|Casey's General Store|Kwik Trip|Royal Farms|Buc-ee's";
@@ -20,7 +20,7 @@ export const CATEGORIES = [
   { key: "mediterranean", label: "Mediterranean", emoji: "🥙", match: ["mediterranean", "greek", "kebab", "middle_eastern", "lebanese", "turkish", "falafel", "shawarma", "gyro", "persian", "afghan", "halal", "moroccan"] },
   { key: "american", label: "American", emoji: "🍽️", match: ["american", "diner", "steak_house", "bbq", "barbecue", "regional", "southern", "soul_food", "hot_dog", "fried_food", "cajun", "creole", "steak"] },
   { key: "breakfast", label: "Breakfast", emoji: "🥞", match: ["breakfast", "pancake", "waffle", "brunch"] },
-  { key: "healthy", label: "Healthy", emoji: "🥗", match: ["salad", "healthy", "vegetarian", "vegan", "juice", "smoothie", "bowl"] },
+  { key: "healthy", label: "Healthy options", emoji: "🥗", match: ["salad", "healthy", "vegetarian", "vegan", "juice", "smoothie", "bowl"] },
   { key: "italian", label: "Italian", emoji: "🍝", match: ["italian", "pasta"] },
   { key: "seafood", label: "Seafood", emoji: "🦐", match: ["seafood", "fish", "fish_and_chips"] },
   { key: "coffee", label: "Coffee & bakery", emoji: "☕", match: ["coffee_shop", "coffee", "cafe", "bakery", "donut", "doughnut", "tea"] },
@@ -234,11 +234,37 @@ export function applySummary(places, summary) {
   }
 }
 
+// Food styles that are easy to eat healthy at, even when we don't have the menu.
+const HEALTHY_CUISINES = new Set(["salad", "healthy", "vegetarian", "vegan", "juice", "smoothie", "bowl", "poke", "sushi", "japanese", "vietnamese", "pho", "mediterranean", "greek", "lebanese", "middle_eastern", "falafel", "hawaiian", "acai"]);
+const HEALTHY_NAME = /\b(salads?|sushi|poke|pho|mediterranean|greek|juice|smoothies?|acai|açaí|vegan|veggie|greens|fresh)\b/i;
+
+// Typical price of one meal when there's no menu: by price level and type of place.
+function estimateMealPrice(p) {
+  if (p.categories.includes("convenience")) return 7;
+  if (p.amenity === "ice_cream") return 7;
+  if (p.amenity === "cafe") return p.price >= 2 ? 12 : 8;
+  // No price info on the map: a typical local spot.
+  if (p.priceEstimated) return p.kind === "sit" ? 16 : 10;
+  if (p.price >= 3) return 40;
+  if (p.price === 2) return 22;
+  return p.kind === "sit" ? 15 : 10;
+}
+
 export function refreshDerived(p) {
   const items = placeItems(p);
   p.topProtein = bestProteinItem(items);
   p.avgPrice = avgPrice(items);
   p.hasMenu = items.length > 0;
+  // Price per meal: from the menu when we have one, otherwise an estimate.
+  p.mealPriceEstimated = p.avgPrice == null && !p.chainData?.mealPrice;
+  p.mealPrice = p.chainData?.mealPrice ?? p.avgPrice ?? estimateMealPrice(p);
+  // "Healthy options": a menu with at least one healthy meal, or a naturally healthy style of food.
+  const healthyChain = Boolean(p.chainData?.healthy);
+  p.healthyPick = healthiestItem(items, healthyChain);
+  const healthyStyle = p.cuisines.some((c) => HEALTHY_CUISINES.has(c)) || HEALTHY_NAME.test(p.name);
+  const healthy = Boolean(p.healthyPick) || healthyChain || healthyStyle;
+  p.categories = p.categories.filter((c) => c !== "healthy");
+  if (healthy) p.categories.push("healthy");
 }
 
 export const directionsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;

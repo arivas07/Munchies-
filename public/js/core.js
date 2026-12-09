@@ -95,7 +95,7 @@ export const go = (hash) => {
 export const DEFAULT_FILTERS = {
   q: "",
   distance: 5,
-  prices: [],
+  maxPrice: 100, // per meal, in dollars; 100 means "any price"
   kind: "any",
   chain: "any",
   openNow: false,
@@ -115,7 +115,7 @@ export const state = {
   fetchedKey: null,
   loading: false,
   error: null,
-  filters: { ...DEFAULT_FILTERS, ...(load("filters") || {}), q: "" },
+  filters: (({ prices, ...saved }) => ({ ...DEFAULT_FILTERS, ...saved, q: "" }))(load("filters") || {}),
   filtersOpen: false,
   view: load("view") || "list",
   picking: load("picking"), // { sessionId, groupName }

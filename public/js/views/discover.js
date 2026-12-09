@@ -51,10 +51,12 @@ function nightBanner() {
 function activeCount() {
   const f = state.filters;
   return (
-    (f.distance !== DEFAULT_FILTERS.distance) + f.prices.length + (f.kind !== "any") + (f.chain !== "any") +
+    (f.distance !== DEFAULT_FILTERS.distance) + (f.maxPrice < 100) + (f.kind !== "any") + (f.chain !== "any") +
     f.openNow + f.late + f.macros + f.protein + f.driveThru + f.favs + f.cats.length
   );
 }
+
+const priceLabel = (v) => (v >= 100 ? "$100+ (any)" : `$${v} a meal`);
 
 function filtersHtml() {
   const f = state.filters;
@@ -86,9 +88,9 @@ function filtersHtml() {
         <label class="range">Within <strong data-out="distance">${f.distance} mi</strong>
           <input type="range" min="1" max="15" step="1" value="${f.distance}" data-filter="distance" aria-label="Maximum distance in miles">
         </label>
-        <div class="group" role="group" aria-label="Price">
-          ${[1, 2, 3].map((p) => chip("price", p, dollars(p), f.prices.includes(p))).join("")}
-        </div>
+        <label class="range">Up to <strong data-out="maxPrice">${priceLabel(f.maxPrice)}</strong>
+          <input type="range" min="0" max="100" step="1" value="${f.maxPrice}" data-filter="maxPrice" aria-label="Maximum price per meal in dollars">
+        </label>
         <div class="group" role="group" aria-label="Type">
           ${chip("kind", "fast", "⚡ Fast", f.kind === "fast")}
           ${chip("kind", "sit", "🪑 Sit-down", f.kind === "sit")}
@@ -132,7 +134,8 @@ function applyFilters(list, f) {
         .includes(q)
     );
   }
-  if (f.prices.length) out = out.filter((p) => f.prices.includes(p.price));
+  // Max price per meal: cheaper places always stay in.
+  if (f.maxPrice < 100) out = out.filter((p) => p.mealPrice <= f.maxPrice);
   if (f.kind !== "any") out = out.filter((p) => p.kind === f.kind);
   if (f.chain === "chain") out = out.filter((p) => p.chain);
   if (f.chain === "local") out = out.filter((p) => !p.chain);
@@ -157,7 +160,7 @@ function applyFilters(list, f) {
   const sorters = {
     distance: (a, b) => a.distance - b.distance,
     best: (a, b) => bestFitScore(b) - bestFitScore(a) || a.distance - b.distance,
-    price: (a, b) => a.price - b.price || (a.avgPrice ?? 99) - (b.avgPrice ?? 99) || a.distance - b.distance,
+    price: (a, b) => a.mealPrice - b.mealPrice || a.distance - b.distance,
     protein: (a, b) => ppd(b) - ppd(a) || a.distance - b.distance,
     name: (a, b) => a.name.localeCompare(b.name),
   };
@@ -184,7 +187,9 @@ function placeCard(p) {
   const goalsSet = hasGoals(state.goals);
   const fitCount = goalsSet ? items.filter((i) => fitsGoals(i, state.goals)).length : 0;
   let macro;
-  if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
+  if (state.filters.cats.includes("healthy") && p.healthyPick)
+    macro = `<div class="macro-hint fit">🥗 Healthy pick: ${esc(p.healthyPick.name)} · <strong>${Math.round(p.healthyPick.p)}g protein</strong> · ${p.healthyPick.cal} cal${p.healthyPick.price ? ` · ${money(p.healthyPick.price)}` : ""}</div>`;
+  else if (fitCount) macro = `<div class="macro-hint fit">✓ ${fitCount} item${fitCount === 1 ? "" : "s"} fit your goals</div>`;
   else if (p.topProtein)
     macro = `<div class="macro-hint">💪 ${esc(p.topProtein.name)}: <strong>${Math.round(p.topProtein.p)}g protein</strong> · ${p.topProtein.cal} cal${p.topProtein.price ? ` · ${money(p.topProtein.price)}` : ""}</div>`;
   else macro = `<div class="macro-hint none">Menu & macros not added yet</div>`;
@@ -195,7 +200,7 @@ function placeCard(p) {
       <a class="card-main" href="#/place/${esc(p.id)}">
         <div class="card-top">
           <h3>${esc(p.name)}</h3>
-          <span class="price" title="${p.priceEstimated ? "Estimated price level" : "Price level"}">${dollars(p.price)}${p.priceEstimated ? "<sup>~</sup>" : ""}</span>
+          <span class="price" title="${p.mealPriceEstimated ? "Estimated price of one meal" : "Typical meal price, from the menu"}">~$${Math.round(p.mealPrice)}${p.mealPriceEstimated ? "<sup>est</sup>" : ""}</span>
         </div>
         <div class="meta">${catText(p.categories)}</div>
         <div class="meta">${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">🚗</span>` : ""}</div>
@@ -325,6 +330,12 @@ function bind() {
         renderResults();
       }, 150);
     }
+    if (t.dataset.filter === "maxPrice") {
+      state.filters.maxPrice = Number(t.value);
+      $("[data-out='maxPrice']").textContent = priceLabel(state.filters.maxPrice);
+      save("filters", state.filters);
+      renderResults();
+    }
     if (t.dataset.filter === "distance") {
       state.filters.distance = Number(t.value);
       $("[data-out='distance']").textContent = `${t.value} mi`;
@@ -359,8 +370,7 @@ function bind() {
     const f = state.filters;
     const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
     const a = t.dataset.action;
-    if (t.dataset.price) f.prices = toggleIn(f.prices, Number(t.dataset.price));
-    else if (t.dataset.kind) f.kind = f.kind === t.dataset.kind ? "any" : t.dataset.kind;
+    if (t.dataset.kind) f.kind = f.kind === t.dataset.kind ? "any" : t.dataset.kind;
     else if (t.dataset.chain) f.chain = f.chain === t.dataset.chain ? "any" : t.dataset.chain;
     else if (t.dataset.toggle) f[t.dataset.toggle] = !f[t.dataset.toggle];
     else if (t.dataset.cat) f.cats = toggleIn(f.cats, t.dataset.cat);

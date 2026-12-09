@@ -6,7 +6,7 @@ Find late-night food near you, compare prices and macros, and vote with your fri
 
 **Find food**
 - Uses your location (or a city/ZIP) to list places to eat, using free OpenStreetMap data. Switch between a list and a map. Places that don't list their hours are shown in their own section instead of being hidden, and places with no food type are guessed from their name.
-- Filters: distance, price, fast vs. sit-down, chain vs. local, drive-thru, open now, open late, favorites, has macros, 30g+ protein and food type. A 🏋️ Post-workout preset shows high-protein places that are open now.
+- Filters: distance, max price per meal ($0–$100+; cheaper places always stay in), fast vs. sit-down, chain vs. local, drive-thru, open now, open late, favorites, has macros, 30g+ protein and food type. "Healthy options" includes places where you can eat healthy (bowls, salads, grilled protein, sushi), with the healthiest pick shown. A 🏋️ Post-workout preset shows high-protein places that are open now.
 - Sort by closest, cheapest, most protein, protein per dollar, or ⭐ Best for me (based on your macro goals).
 - Late-night mode turns on by itself between 10 PM and 5 AM: it shows places open late, with 24-hour places first.
 - Cards warn you when a place closes soon (or before you could get there) and when people have reported it closed.
