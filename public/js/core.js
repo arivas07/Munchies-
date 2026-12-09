@@ -118,7 +118,7 @@ export const state = {
   error: null,
   filters: (({ prices, ...saved }) => ({ ...DEFAULT_FILTERS, ...saved, q: "" }))(load("filters") || {}),
   filtersOpen: false,
-  view: load("view") || "list",
+  view: load("view2") || "swipe",
   picking: load("picking"), // { sessionId, groupName }
   myPicks: new Set(),
   favorites: new Map(), // placeId -> { name, info, usual }
@@ -197,7 +197,7 @@ export async function toggleFavorite(place) {
   } else {
     await api(`/favorites/${place.id}`, { method: "PUT", body: { name: place.name, info: pickInfo(place), usual: null } });
     state.favorites.set(place.id, { placeId: place.id, name: place.name, info: pickInfo(place), usual: null });
-    toast(`❤️ Saved ${place.name}`);
+    toast(`Saved ${place.name}`);
   }
   return true;
 }
@@ -208,7 +208,7 @@ export function pickingBanner() {
   if (!state.picking) return "";
   return `
     <div class="picking-banner">
-      <div>🗳️ Picking for <strong>${esc(state.picking.groupName)}</strong>. Tap <strong>+ Pick</strong> on every place you'd go to.
+      <div>Picking for <strong>${esc(state.picking.groupName)}</strong>. Tap <strong>+ Pick</strong> on every place you'd go to.
         <span class="muted">(${state.myPicks.size} picked)</span></div>
       <div class="row">
         <a class="btn small" href="#/session/${state.picking.sessionId}">Done: see results</a>
@@ -276,7 +276,7 @@ export async function togglePick(place, btn) {
 
 export function catText(cats) {
   const list = (cats || []).map((c) => categoryInfo(c)).filter(Boolean);
-  return list.length ? list.map((c) => `${c.emoji} ${c.label}`).join(" · ") : "🍴 Food";
+  return list.length ? list.map((c) => c.label).join(" · ") : "Food";
 }
 
 export function infoLine(info) {
@@ -303,7 +303,7 @@ export function macroPills(i) {
 
 export function recoveryCodeModal(code, { title = "Save your recovery code", onDone } = {}) {
   const m = modal(
-    `<h2>🔑 ${esc(title)}</h2>
+    `<h2>${esc(title)}</h2>
      <p>If you ever forget your password, this code is the only way back into your account. Screenshot it or save it in your notes.</p>
      <div class="code-box">${esc(code)}</div>
      <div class="row">
@@ -351,7 +351,7 @@ export async function shareLink(url, { title = "Munchies", text = "" } = {}) {
   }
   try {
     await navigator.clipboard.writeText(url);
-    toast("🔗 Link copied. Paste it in your group chat.");
+    toast("Link copied. Paste it in your group chat.");
   } catch {
     prompt("Copy this link:", url);
   }
@@ -361,7 +361,7 @@ export async function shareLink(url, { title = "Munchies", text = "" } = {}) {
 
 export function feedbackModal() {
   const { el, close } = modal(`
-    <h2>💬 Send feedback</h2>
+    <h2>Send feedback</h2>
     <p class="muted">Ideas, bugs, wrong info, anything. It goes straight to the person who makes Munchies.</p>
     <form data-form="feedback" class="stack">
       <div class="stars" role="radiogroup" aria-label="How do you like Munchies?">
@@ -381,7 +381,7 @@ export function feedbackModal() {
     try {
       await api("/feedback", { method: "POST", body: { message: f.message.value, rating: f.rating.value || null, page: location.hash || "#/" } });
       close();
-      toast("🙏 Thanks! Your feedback was sent.");
+      toast("Thanks! Your feedback was sent.");
     } catch (err) {
       toast(err.message, "error");
     }

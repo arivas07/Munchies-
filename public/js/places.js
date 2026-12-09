@@ -116,10 +116,10 @@ export const driveMinutes = (miles) => Math.max(2, Math.round((miles * 1.3) / 25
 export const walkMinutes = (miles) => Math.max(1, Math.round((miles * 1.25) / 3 * 60));
 
 export const DIETS = [
-  { key: "vegetarian", label: "🌱 Vegetarian" },
-  { key: "vegan", label: "🌿 Vegan" },
+  { key: "vegetarian", label: "Vegetarian" },
+  { key: "vegan", label: "Vegan" },
   { key: "halal", label: "Halal" },
-  { key: "glutenfree", label: "🌾 Gluten-free" },
+  { key: "glutenfree", label: "Gluten-free" },
 ];
 
 // ---------- Overpass ----------

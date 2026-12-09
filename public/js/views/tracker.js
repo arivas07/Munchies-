@@ -20,7 +20,7 @@ export async function renderTracker() {
   if (state.user === null) return requireUserView("#/tracker");
   day ||= localDay();
   const myRender = state.renderId;
-  view().innerHTML = `<h1>📒 Tracker</h1><div class="card skeleton tall"></div>`;
+  view().innerHTML = `<h1>Tracker</h1><div class="card skeleton tall"></div>`;
   let entries, week;
   try {
     [{ entries }, { days: week }] = await Promise.all([
@@ -42,7 +42,7 @@ export async function renderTracker() {
   const maxCal = Math.max(g.dailyCal || 0, ...week.map((d) => d.cal), 1);
 
   view().innerHTML = `
-    <h1>📒 Tracker</h1>
+    <h1>Tracker</h1>
     <div class="day-nav">
       <button class="btn small ghost" data-day="-1" aria-label="Previous day">←</button>
       <strong>${esc(label)}</strong>
