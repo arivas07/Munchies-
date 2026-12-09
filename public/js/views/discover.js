@@ -1,5 +1,5 @@
 // "Find food" page: location, filters, list / map of nearby places.
-import { fetchNearby, getBrowserLocation, geocode, CATEGORIES, DIETS, categoryInfo, directionsUrl, applySummary } from "../places.js";
+import { report, fetchNearby, getBrowserLocation, geocode, CATEGORIES, DIETS, categoryInfo, directionsUrl, applySummary } from "../places.js";
 import { hoursStatus } from "../hours.js";
 import { placeItems, fitsGoals, hasGoals, proteinPerDollar } from "../menus.js";
 import {
@@ -335,6 +335,7 @@ export async function loadPlaces(force = false) {
     state.fetchedKey = key;
   } catch (e) {
     if (ticket !== loadTicket) return;
+    if (!/Map data|Couldn't load/.test(e.message)) report("js-error", { error: String(e.message).slice(0, 200), where: (e.stack || "").split("\n")[1] });
     state.error = e.message;
   }
   state.loading = false;

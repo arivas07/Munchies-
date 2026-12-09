@@ -69,6 +69,7 @@ async function route(req, env, url) {
   }
   if (method === "GET" && a === "nearby" && !b) return nearbyGet(url, db);
   if (method === "POST" && a === "nearby" && !b) return nearbyPut(req, db, url);
+  if (method === "POST" && a === "diag" && !b) return saveDiag(req, db);
   const user = await currentUser(req, db);
   if (method === "GET" && a === "me") return json({ user: user ? publicUser(user, true) : null });
   if (a === "places" && b === "summary" && method === "POST") return placesSummary(req, db);
@@ -1502,4 +1503,27 @@ async function nearbyPut(req, db, url) {
     db.prepare("DELETE FROM area_cache WHERE created_at < ?").bind(now() - 2 * NEARBY_TTL_MS),
   ]);
   return json({ ok: true, saved: true });
+}
+
+// ---------- loading diagnostics ----------
+
+async function saveDiag(req, db) {
+  const text = (await req.text()).slice(0, 1500);
+  let d;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    return json({ ok: false }, 400);
+  }
+  const kind = String(d.kind || "").slice(0, 30);
+  if (!/^[a-z-]+$/.test(kind)) return json({ ok: false }, 400);
+  delete d.kind;
+  const ua = req.headers.get("user-agent") || "";
+  const device = /iPhone|iPad/.test(ua) ? "iphone" : /Android/.test(ua) ? "android" : /Mobile/.test(ua) ? "phone" : "computer";
+  const browserName = /CriOS|Chrome/.test(ua) ? "chrome" : /FxiOS|Firefox/.test(ua) ? "firefox" : /Safari/.test(ua) ? "safari" : "other";
+  await db.batch([
+    db.prepare("INSERT INTO diag_log (created_at, kind, detail, device) VALUES (?, ?, ?, ?)").bind(now(), kind, JSON.stringify(d).slice(0, 600), `${device}/${browserName}`),
+    db.prepare("DELETE FROM diag_log WHERE created_at < ? OR id <= (SELECT MAX(id) FROM diag_log) - 5000").bind(now() - 7 * 86400000),
+  ]);
+  return json({ ok: true });
 }
