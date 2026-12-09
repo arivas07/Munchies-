@@ -1,5 +1,7 @@
 // Admin page (only for the site owner): usage, feedback, site invites, and cleaning up community info.
 import { view, esc, toast, api, state, requireUserView, fmtDate, shareLink, shareUrls } from "../core.js";
+import { geocode } from "../places.js";
+import { resetCollege } from "../college.js";
 
 export async function renderAdmin() {
   if (state.user === null) return requireUserView("#/admin");
@@ -58,6 +60,39 @@ function draw(d) {
           : ""
       }
     </section>
+
+    ${section(
+      "Colleges & campus money",
+      d.colleges.length,
+      `<p class="muted">Students pick their college when they sign up (or on their profile). Places on a college's list show "Takes …" to its students when they're near campus. Names here match every location with that name near campus (chains). Students can also mark single places themselves.</p>
+      <ul class="list">${d.colleges
+        .map((c) => {
+          const places = d.collegePlaces.filter((p) => p.college_key === c.key);
+          return `<li><div><strong>${esc(c.name)}</strong> · ${esc(c.card_name)}${c.nickname ? ` (${esc(c.nickname)})` : ""} · ${c.radius_mi} mi · ${c.students} student${c.students === 1 ? "" : "s"}
+            <div class="small">${
+              places.length
+                ? places
+                    .map((p) => `<span class="admin-tag">${esc(p.place_name)}${p.source === "student" ? ` <span class="muted">by ${esc(p.by_name || "a student")}</span>` : ""} ${del("college-places", p.id, "×")}</span>`)
+                    .join(" ")
+                : `<span class="muted">No places yet.</span>`
+            }</div></div></li>`;
+        })
+        .join("")}</ul>
+      <form data-form="college-place" class="inline-form">
+        <select name="college" aria-label="College">${d.colleges.map((c) => `<option value="${esc(c.key)}">${esc(c.name)}</option>`).join("")}</select>
+        <input name="name" required maxlength="100" placeholder="Place name, e.g. Jimmy John's" aria-label="Place name">
+        <button class="btn small">Add to list</button>
+      </form>
+      <h3>Add a college</h3>
+      <form data-form="college" class="admin-grid">
+        <input name="name" required maxlength="100" placeholder="College name" aria-label="College name">
+        <input name="cardName" required maxlength="60" placeholder="Money name (e.g. Bulldog Bucks)" aria-label="Money name">
+        <input name="nickname" maxlength="60" placeholder="What students call it (optional)" aria-label="Nickname">
+        <input name="address" required maxlength="160" placeholder="Campus address or city" aria-label="Campus address">
+        <input name="radiusMi" type="number" min="1" max="15" value="3" aria-label="Miles around campus">
+        <button class="btn small">Add college</button>
+      </form>`
+    )}
 
     ${section(
       "Feedback",
@@ -142,7 +177,27 @@ function draw(d) {
 function bind() {
   const root = view();
   root.onsubmit = async (e) => {
-    if (e.target.dataset.form !== "invite") return;
+    const kind = e.target.dataset.form;
+    if (kind === "college" || kind === "college-place") {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      try {
+        if (kind === "college") {
+          const spot = await geocode(data.address);
+          await api("/admin/colleges", { method: "POST", body: { ...data, lat: spot.lat, lon: spot.lon } });
+          toast(`Added. Campus set to ${spot.label}`);
+        } else {
+          await api("/admin/college-places", { method: "POST", body: data });
+          toast("Added to the list");
+        }
+        resetCollege();
+        renderAdmin();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return;
+    }
+    if (kind !== "invite") return;
     e.preventDefault();
     try {
       const label = e.target.elements.label.value.trim();

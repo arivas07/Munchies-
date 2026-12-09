@@ -2,6 +2,7 @@
 import { view, esc, toast, api, go, state, afterLogin, saveGoals, recoveryCodeModal, requireUserView, $, load, save, feedbackModal, shareUrls, shareLink } from "../core.js";
 import { showTour } from "./welcome.js";
 import { notificationsSupported, enableNotifications } from "../notify.js";
+import { loadColleges, resetCollege } from "../college.js";
 
 const nextFrom = () => new URLSearchParams(location.hash.split("?")[1] || "").get("next") || "#/groups";
 
@@ -19,6 +20,19 @@ export function renderLogin(mode = "login") {
         <label>Username <input name="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_.]+" autocomplete="username" autocapitalize="off" title="3–20 letters, numbers, dots or underscores"></label>
         <label>Password <input name="password" type="password" required minlength="${mode === "signup" ? 8 : 1}" autocomplete="${mode === "signup" ? "new-password" : "current-password"}"></label>
         ${mode === "signup" ? `<p class="muted small">At least 8 characters. You'll stay logged in on this device.</p>` : ""}
+        ${
+          mode === "signup"
+            ? `<fieldset class="college-q">
+                <legend>Do you go to college?</legend>
+                <label class="inline"><input type="radio" name="inCollege" value="no" checked> No</label>
+                <label class="inline"><input type="radio" name="inCollege" value="yes"> Yes</label>
+                <div class="college-pick" hidden>
+                  <label>Which one? <select name="college" aria-label="Your college"><option value="">Loading…</option></select></label>
+                  <p class="muted small">We'll show which places near your campus take your school's money (like Zagbucks). Your college isn't listed? <button type="button" class="link" data-global="feedback">Tell us</button> and we'll add it.</p>
+                </div>
+              </fieldset>`
+            : ""
+        }
         <button class="btn wide">${mode === "signup" ? "Create account" : "Log in"}</button>
         <p class="error" role="alert"></p>
         ${mode === "login" ? `<a class="small" href="#/reset">Forgot your password?</a>` : ""}
@@ -28,6 +42,16 @@ export function renderLogin(mode = "login") {
     const t = e.target.closest("[data-mode]");
     if (t) renderLogin(t.dataset.mode);
   };
+  if (mode === "signup") {
+    const pick = $(".college-pick");
+    const sel = $("select[name=college]");
+    loadColleges().then((list) => {
+      if (sel.isConnected) sel.innerHTML = `<option value="">Pick your college</option>` + collegeOptions(list, null);
+    });
+    view().onchange = (e) => {
+      if (e.target.name === "inCollege") pick.hidden = e.target.value !== "yes";
+    };
+  }
   view().onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
@@ -36,6 +60,8 @@ export function renderLogin(mode = "login") {
     btn.disabled = true;
     try {
       if (mode === "signup" && load("invite")) data.inviteCode = load("invite");
+      if (data.inCollege !== "yes") delete data.college;
+      delete data.inCollege;
       const res = await api(`/auth/${mode}`, { method: "POST", body: data });
       if (res.recoveryCode) save("invite", null);
       await afterLogin(res.user);
@@ -160,6 +186,19 @@ export function renderAccount() {
     }
     ${
       u
+        ? `<form class="panel" data-form="college" id="college-panel">
+      <h2>Your college</h2>
+      <p class="muted small">Places near your campus that take your school's money (like Gonzaga's Zagbucks) get a badge. It only shows when you're near campus.</p>
+      <div class="row">
+        <select name="college" aria-label="Your college"><option value="">Loading…</option></select>
+        <button class="btn ghost">Save</button>
+      </div>
+      <p class="muted small">Not listed? <button type="button" class="link" data-global="feedback">Tell us your college</button>.</p>
+    </form>`
+        : ""
+    }
+    ${
+      u
         ? `<section class="panel" id="invite-panel">
       <h2>Invite friends</h2>
       <p>Share your link with anyone. They can use Munchies right away; they don't have to join a group.</p>
@@ -177,6 +216,11 @@ export function renderAccount() {
     </section>`;
 
   if (u) loadInvite();
+  if (u)
+    loadColleges().then((list) => {
+      const sel = $("#college-panel select");
+      if (sel) sel.innerHTML = `<option value="">I don't go to college</option>` + collegeOptions(list, u.college);
+    });
 
   if (location.hash.includes("goals")) setTimeout(() => $("#goals")?.scrollIntoView({ behavior: "smooth" }), 50);
 
@@ -188,6 +232,12 @@ export function renderAccount() {
       if (form.dataset.form === "goals") {
         await saveGoals(data);
         toast("Goals saved");
+      }
+      if (form.dataset.form === "college") {
+        const { college } = await api("/account/college", { method: "PUT", body: { college: data.college || null } });
+        state.user.college = college;
+        resetCollege();
+        toast(college ? `Saved: ${form.college.selectedOptions[0].textContent.split(" · ")[0]}` : "College removed");
       }
       if (form.dataset.form === "password") {
         await api("/account/password", { method: "POST", body: data });
@@ -231,6 +281,12 @@ export function renderAccount() {
       renderAccount();
     }
   };
+}
+
+function collegeOptions(list, current) {
+  return list
+    .map((c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)} · ${esc(c.nickname || c.cardName)}</option>`)
+    .join("");
 }
 
 async function loadInvite() {

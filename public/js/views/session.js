@@ -1,5 +1,6 @@
 // A live group session: picks, ranking, vetoes, drivers, budget, timer, tiebreaker wheel, ratings.
 import { $, view, esc, toast, api, state, requireUserView, startPicking, stopPicking, infoLine, dollars, shareLink, shareUrls } from "../core.js";
+import { showProposal, closeProposal, decideFromPicks } from "../matches.js";
 
 let spinning = false;
 
@@ -20,13 +21,15 @@ export async function renderSession(id) {
     }
     if (myRender !== state.renderId) return;
     draw(data, refresh);
+    if (data.session.status === "open") showProposal(data, id, refresh);
+    else closeProposal();
   };
   await refresh();
   if (myRender !== state.renderId) return;
   state.timers.push(
     setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 5000),
+    }, 3000),
     setInterval(() => tickCountdown(refresh), 1000)
   );
 
@@ -37,6 +40,7 @@ export async function renderSession(id) {
     const d = state.lastSession;
     try {
       if (act === "pick-more") return startPicking(id, d.group.name);
+      if (act === "decide-for-us") return decideFromPicks(d, id, refresh);
       if (act === "share")
         return shareLink(shareUrls.session(d.group.inviteCode, id), {
           title: `Where should ${d.group.name} eat?`,
@@ -140,23 +144,28 @@ function wheelHtml(names) {
 }
 
 function playSpin(d, refresh) {
-  const tied = d.ranked.filter((r) => d.tiedIds.includes(r.placeId));
-  const winnerIdx = tied.findIndex((r) => r.placeId === d.spin.placeId);
-  if (tied.length < 2 || winnerIdx < 0) return;
+  // A wheel from a match vote carries its own options; a tiebreaker spins between the tied places.
+  const opts = d.spin.options?.length ? d.spin.options : d.ranked.filter((r) => d.tiedIds.includes(r.placeId));
+  const winnerIdx = opts.findIndex((r) => r.placeId === d.spin.placeId);
+  if (opts.length < 2 || winnerIdx < 0) return;
   spinning = true;
+  closeProposal();
   const box = document.createElement("div");
   box.className = "modal-wrap";
-  box.innerHTML = `<div class="modal center"><h2>Tiebreaker!</h2>${wheelHtml(tied.map((t) => t.name))}<p class="spin-result muted">Spinning…</p></div>`;
+  box.innerHTML = `<div class="modal center"><h2>${d.spin.options?.length ? "The group spun the wheel!" : "Tiebreaker!"}</h2>${wheelHtml(opts.map((t) => t.name))}<p class="spin-result muted">Get ready…</p></div>`;
   document.body.appendChild(box);
   const wheel = box.querySelector(".wheel");
-  const seg = 360 / tied.length;
+  const seg = 360 / opts.length;
   const target = 360 * 6 + (360 - (winnerIdx * seg + seg / 2));
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      wheel.style.transition = "transform 3.5s cubic-bezier(.12,.75,.2,1)";
-      wheel.style.transform = `rotate(${target}deg)`;
-    })
-  );
+  // Everyone's wheel starts at the same moment (spin.at), so the group watches it together.
+  const SPIN_MS = 3500;
+  const wait = Math.max(0, d.spin.at - Date.now());
+  const late = Math.min(SPIN_MS, Math.max(0, Date.now() - d.spin.at));
+  setTimeout(() => {
+    box.querySelector(".spin-result").textContent = "Spinning…";
+    wheel.style.transition = `transform ${(SPIN_MS - late) / 1000}s cubic-bezier(.12,.75,.2,1)`;
+    wheel.style.transform = `rotate(${target}deg)`;
+  }, wait + 50);
   setTimeout(() => {
     box.querySelector(".spin-result").innerHTML = `<strong>${esc(d.spin.name)}</strong> wins! <button class="btn small" data-close-spin>Nice</button>`;
     const done = () => {
@@ -166,7 +175,7 @@ function playSpin(d, refresh) {
     };
     box.querySelector("[data-close-spin]").onclick = done;
     box.onclick = (e) => e.target === box && done();
-  }, 3700);
+  }, wait + 50 + SPIN_MS - late + 200);
 }
 
 function draw(d, refresh) {
@@ -180,12 +189,14 @@ function draw(d, refresh) {
       : "";
   const winner = d.ranked.find((r) => r.placeId === d.session.finalPlaceId);
   const isTie = open && d.tiedIds.length > 1;
+  // Don't give away the wheel's answer before it stops.
+  const suspense = !open && d.spin?.options?.length > 1 && Date.now() < d.spin.at + 4000;
 
   // Play the wheel for everyone the first time they see a new spin
   const seenKey = `munchies:spin:${d.session.id}`;
   if (d.spin && sessionStorage.getItem(seenKey) !== String(d.spin.at)) {
     sessionStorage.setItem(seenKey, String(d.spin.at));
-    if (Date.now() - d.spin.at < 20000) setTimeout(() => playSpin(d, refresh), 50);
+    if (Date.now() - d.spin.at < 20000) setTimeout(() => playSpin(d, refresh), 0);
   }
 
   view().innerHTML = `
@@ -199,6 +210,7 @@ function draw(d, refresh) {
       </div>
       <div class="place-actions">
         ${open ? `<button class="btn" data-act="pick-more">+ Add my picks</button>` : `<button class="btn ghost" data-act="reopen">Reopen voting</button>`}
+        ${open && d.ranked.length && !d.proposal ? `<button class="btn accent" data-act="decide-for-us">Decide for us</button>` : ""}
         ${d.group.inviteCode ? `<button class="btn ghost" data-act="share">Share</button>` : ""}
       </div>
     </section>
@@ -206,10 +218,14 @@ function draw(d, refresh) {
     ${
       !open
         ? `<section class="panel highlight decided">
-            <h2>${d.session.finalPlaceName ? `Decided: ${esc(d.session.finalPlaceName)}` : "Session ended"}</h2>
-            ${winner ? `<div class="row">${dirLink(winner.info)}<a class="btn small ghost" href="#/place/${esc(winner.placeId)}">Menu & macros</a></div>` : ""}
+            <h2>${suspense ? "The wheel is spinning…" : d.session.finalPlaceName ? `Decided: ${esc(d.session.finalPlaceName)}` : "Session ended"}</h2>
             ${
-              d.session.finalPlaceId
+              d.session.finalPlaceId && !suspense
+                ? `<div class="row">${winner ? dirLink(winner.info) : ""}<a class="btn small ghost" href="#/place/${esc(d.session.finalPlaceId)}">${winner ? "Menu & macros" : "Directions, menu & macros"}</a></div>`
+                : ""
+            }
+            ${
+              d.session.finalPlaceId && !suspense
                 ? `<div class="rate"><span>Was it good?</span>
                     <button class="chip ${d.ratings.mine === 1 ? "on" : ""}" data-act="rate" data-value="${d.ratings.mine === 1 ? 0 : 1}">👍 ${d.ratings.up}</button>
                     <button class="chip ${d.ratings.mine === -1 ? "on" : ""}" data-act="rate" data-value="${d.ratings.mine === -1 ? 0 : -1}">👎 ${d.ratings.down}</button>

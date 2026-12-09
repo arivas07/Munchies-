@@ -6,6 +6,7 @@ import {
   $, view, esc, money, dollars, round, save, toast, api, go, state, modal, pickingBanner, syncPicks, togglePick,
   toggleFavorite, catText, macroPills, localDay, fmtDate, travelMin, travelText, shareLink, shareUrls,
 } from "../core.js";
+import { ensureCollege, cardMatch, nearCampus, resetCollege } from "../college.js";
 
 let current = null; // the place being shown
 let menuOpts = { show: "all", sort: "protein" };
@@ -32,6 +33,8 @@ export async function renderPlace(id) {
   }
   if (myRender !== state.renderId) return;
   if (state.picking && !state.myPicks.size) await syncPicks();
+  await ensureCollege().catch(() => null);
+  if (myRender !== state.renderId) return;
   current = place;
   menuOpts = { show: "all", sort: hasGoals(state.goals) ? "best" : "protein" };
   draw();
@@ -82,6 +85,7 @@ function draw() {
         ${state.picking ? `<button class="btn ${picked ? "picked" : ""}" data-pick="${esc(place.id)}">${picked ? "✓ Picked" : "+ Pick"}</button>` : ""}
       </div>
     </section>
+    ${collegeHtml(place)}
     ${
       fav
         ? `<section class="panel usual">
@@ -129,6 +133,19 @@ function draw() {
   bind();
 }
 
+// Campus money (like Zagbucks): only for students of that college, and only near its campus.
+function collegeHtml(place) {
+  const c = state.college;
+  if (!c || !nearCampus(place, 2)) return "";
+  const m = cardMatch(place);
+  if (m)
+    return `<section class="money-panel"><span class="money-badge">Takes ${esc(c.label)}</span>
+      <span class="muted small">${m.source === "official" ? `On ${esc(c.name)}'s list` : "Marked by a student"}</span>
+      ${m.placeId && (m.addedBy === state.user?.id || state.user?.isAdmin) ? `<button class="link small" data-act="card-remove" data-id="${m.id}">Remove</button>` : ""}</section>`;
+  return `<section class="money-panel"><span class="muted small">Does this place take ${esc(c.label)}?</span>
+    <button class="btn small ghost" data-act="card-add">Yes, it takes ${esc(c.short)}</button></section>`;
+}
+
 function bind() {
   const root = view();
   root.onclick = async (e) => {
@@ -159,6 +176,16 @@ function bind() {
       const act = t.dataset.act;
       if (act === "fav") {
         if (await toggleFavorite(current)) draw();
+      }
+      if (act === "card-add" || act === "card-remove") {
+        const c = state.college;
+        if (act === "card-add")
+          await api(`/colleges/${c.key}/places`, { method: "POST", body: { placeId: current.id, name: current.name, lat: current.lat, lon: current.lon } });
+        else await api(`/colleges/${c.key}/places/${t.dataset.id}`, { method: "DELETE" });
+        toast(act === "card-add" ? `Thanks! Marked as taking ${c.short}` : "Removed");
+        resetCollege();
+        await ensureCollege();
+        return draw();
       }
       if (act === "add-item") return addItemDialog();
       if (act === "report") return reportDialog();
