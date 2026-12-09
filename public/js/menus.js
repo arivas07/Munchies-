@@ -1,4 +1,4 @@
-// Menu + macro data for popular chains.
+// Menu + macro data for popular chains (19 so far).
 // Numbers are APPROXIMATE, based on each chain's published US nutrition info. Prices are typical US
 // prices and vary by location. Each chain links to its official nutrition page so people can double-check.
 // Fields: cal = calories, p = protein (g), c = carbs (g), f = fat (g), price = USD.
@@ -175,6 +175,139 @@ export const CHAINS = [
       { cat: "Sides", name: "Medium Seasoned Curly Fries", cal: 410, p: 5, c: 46, f: 23, price: 3.49 },
     ],
   },
+  {
+    key: "raisingcanes",
+    name: "Raising Cane's",
+    aliases: ["raisingcanes", "raisingcaneschickenfingers", "canes"],
+    price: 2,
+    cuisine: "chicken",
+    nutritionUrl: "https://www.raisingcanes.com/nutrition",
+    items: [
+      { cat: "Combos", name: "3 Finger Combo (fries, slaw, toast, Cane's sauce)", cal: 1220, p: 49, c: 99, f: 69, price: 10.49 },
+      { cat: "Combos", name: "The Box Combo (4 fingers, fries, slaw, toast, sauce)", cal: 1350, p: 62, c: 105, f: 75, price: 12.49 },
+      { cat: "Chicken", name: "4 Chicken Fingers (no sides)", cal: 520, p: 52, c: 24, f: 24, price: 7.96 },
+      { cat: "Sides", name: "Crinkle-Cut Fries", cal: 390, p: 5, c: 49, f: 19, price: 2.79 },
+      { cat: "Sides", name: "Texas Toast", cal: 150, p: 4, c: 19, f: 7, price: 0.99 },
+    ],
+  },
+  {
+    key: "whataburger",
+    name: "Whataburger",
+    aliases: ["whataburger"],
+    price: 1,
+    cuisine: "burger",
+    nutritionUrl: "https://whataburger.com/menu/nutrition",
+    items: [
+      { cat: "Burgers", name: "Whataburger", cal: 590, p: 29, c: 62, f: 25, price: 6.49 },
+      { cat: "Burgers", name: "Double Meat Whataburger", cal: 840, p: 48, c: 62, f: 42, price: 8.49 },
+      { cat: "Chicken", name: "Whatachick'n Sandwich", cal: 580, p: 31, c: 56, f: 25, price: 7.29 },
+      { cat: "Chicken", name: "3 Whatachick'n Strips", cal: 410, p: 32, c: 24, f: 20, price: 7.49 },
+      { cat: "Breakfast", name: "Honey Butter Chicken Biscuit", cal: 600, p: 21, c: 56, f: 32, price: 5.29 },
+      { cat: "Sides", name: "Medium Fries", cal: 400, p: 5, c: 52, f: 19, price: 2.99 },
+    ],
+  },
+  {
+    key: "wafflehouse",
+    name: "Waffle House",
+    aliases: ["wafflehouse"],
+    price: 1,
+    cuisine: "breakfast",
+    nutritionUrl: "https://www.wafflehouse.com/menu/",
+    items: [
+      { cat: "Plates", name: "All-Star Special (waffle, 2 eggs, bacon, hashbrowns)", cal: 920, p: 31, c: 81, f: 52, price: 10.5 },
+      { cat: "Waffles", name: "Classic Waffle", cal: 410, p: 8, c: 55, f: 18, price: 4.25 },
+      { cat: "Eggs & sides", name: "2 Scrambled Eggs", cal: 180, p: 12, c: 1, f: 14, price: 2.75 },
+      { cat: "Eggs & sides", name: "Bacon (3 strips)", cal: 140, p: 9, c: 0, f: 11, price: 3.25 },
+      { cat: "Eggs & sides", name: "Hashbrowns (regular)", cal: 190, p: 2, c: 25, f: 9, price: 3.15 },
+    ],
+  },
+  {
+    key: "popeyes",
+    name: "Popeyes",
+    aliases: ["popeyes", "popeyeslouisianakitchen", "popeyeschicken"],
+    price: 1,
+    cuisine: "chicken",
+    nutritionUrl: "https://www.popeyes.com/nutrition",
+    items: [
+      { cat: "Sandwiches", name: "Classic Chicken Sandwich", cal: 700, p: 28, c: 50, f: 42, price: 5.99 },
+      { cat: "Chicken", name: "3 pc Classic Tenders", cal: 445, p: 38, c: 26, f: 22, price: 7.49 },
+      { cat: "Chicken", name: "2 pc Signature Chicken (breast & wing)", cal: 590, p: 49, c: 23, f: 34, price: 6.99 },
+      { cat: "Sides", name: "Red Beans & Rice (regular)", cal: 250, p: 8, c: 31, f: 11, price: 3.49 },
+      { cat: "Sides", name: "Cajun Fries (regular)", cal: 260, p: 4, c: 31, f: 14, price: 3.49 },
+      { cat: "Sides", name: "Mac & Cheese (regular)", cal: 290, p: 12, c: 21, f: 18, price: 3.49 },
+    ],
+  },
+  {
+    key: "wingstop",
+    name: "Wingstop",
+    aliases: ["wingstop"],
+    price: 2,
+    cuisine: "chicken",
+    nutritionUrl: "https://www.wingstop.com/nutrition",
+    items: [
+      { cat: "Wings", name: "6 Classic Wings (plain)", cal: 540, p: 48, c: 0, f: 38, price: 9.99 },
+      { cat: "Wings", name: "6 Classic Wings (Lemon Pepper)", cal: 720, p: 48, c: 0, f: 58, price: 9.99 },
+      { cat: "Wings", name: "6 Boneless Wings (plain)", cal: 480, p: 30, c: 30, f: 26, price: 8.99 },
+      { cat: "Sides", name: "Seasoned Fries (regular)", cal: 360, p: 5, c: 48, f: 16, price: 3.99 },
+      { cat: "Sides", name: "Ranch Dip", cal: 310, p: 1, c: 2, f: 33, price: 1.29 },
+    ],
+  },
+  {
+    key: "cava",
+    name: "Cava",
+    aliases: ["cava", "cavamediterranean"],
+    price: 2,
+    cuisine: "mediterranean",
+    nutritionUrl: "https://cava.com/nutrition",
+    items: [
+      { cat: "Bowls", name: "Chicken + Rice Bowl (saffron rice, hummus, tomato-cucumber, feta, tahini)", cal: 735, p: 37, c: 67, f: 35.5, price: 13.25 },
+      { cat: "Bowls", name: "Greens + Chicken Bowl (hummus, tomato-cucumber, feta, Greek vinaigrette)", cal: 490, p: 33, c: 16, f: 32.5, price: 13.25 },
+    ],
+  },
+  {
+    key: "sweetgreen",
+    name: "Sweetgreen",
+    aliases: ["sweetgreen"],
+    price: 2,
+    cuisine: "healthy",
+    nutritionUrl: "https://www.sweetgreen.com/menu",
+    items: [
+      { cat: "Bowls", name: "Harvest Bowl", cal: 705, p: 32, c: 60, f: 37, price: 15.45 },
+      { cat: "Bowls", name: "Chicken Pesto Parm", cal: 530, p: 38, c: 45, f: 22, price: 15.25 },
+      { cat: "Salads", name: "Kale Caesar (with chicken)", cal: 430, p: 38, c: 20, f: 23, price: 14.25 },
+    ],
+  },
+  {
+    key: "jerseymikes",
+    name: "Jersey Mike's",
+    aliases: ["jerseymikes", "jerseymikessubs"],
+    price: 2,
+    cuisine: "sandwich",
+    nutritionUrl: "https://www.jerseymikes.com/nutrition",
+    items: [
+      { cat: "Regular subs", name: "#7 Turkey & Provolone (Mike's Way)", cal: 630, p: 37, c: 50, f: 31, price: 11.45 },
+      { cat: "Regular subs", name: "#13 Original Italian (Mike's Way)", cal: 940, p: 42, c: 52, f: 62, price: 11.95 },
+      { cat: "Regular subs", name: "#17 Mike's Famous Philly", cal: 780, p: 48, c: 58, f: 38, price: 12.95 },
+      { cat: "Regular subs", name: "#43 Chipotle Cheese Steak", cal: 940, p: 46, c: 57, f: 57, price: 12.95 },
+      { cat: "Regular subs", name: "Chicken Philly", cal: 700, p: 50, c: 58, f: 28, price: 12.45 },
+    ],
+  },
+  {
+    key: "starbucks",
+    name: "Starbucks",
+    aliases: ["starbucks", "starbuckscoffee"],
+    price: 2,
+    cuisine: "coffee",
+    nutritionUrl: "https://www.starbucks.com/menu",
+    items: [
+      { cat: "Breakfast", name: "Egg White & Roasted Red Pepper Egg Bites", cal: 170, p: 12, c: 11, f: 8, price: 5.25 },
+      { cat: "Breakfast", name: "Bacon & Gruyère Egg Bites", cal: 300, p: 19, c: 9, f: 20, price: 5.45 },
+      { cat: "Breakfast", name: "Turkey Bacon, Cheddar & Egg White Sandwich", cal: 230, p: 17, c: 28, f: 5, price: 5.25 },
+      { cat: "Breakfast", name: "Double-Smoked Bacon, Cheddar & Egg Sandwich", cal: 500, p: 21, c: 41, f: 28, price: 6.25 },
+      { cat: "Protein boxes", name: "Eggs & Cheddar Protein Box", cal: 470, p: 23, c: 40, f: 25, price: 7.45 },
+      { cat: "Drinks", name: "Grande Caffè Latte (2% milk)", cal: 190, p: 13, c: 19, f: 7, price: 5.25 },
+    ],
+  },
 ];
 
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
@@ -189,14 +322,35 @@ export function findChain(...names) {
   return null;
 }
 
-export function bestProteinItem(chain) {
-  if (!chain) return null;
-  return [...chain.items].sort((a, b) => b.p - a.p)[0];
+// All known items for a place: the chain's menu plus anything the community added.
+export function placeItems(place) {
+  return [...(place.chainData?.items || []), ...(place.communityItems || [])];
 }
 
-export function avgPrice(chain) {
-  if (!chain) return null;
-  const mains = chain.items.filter((i) => !/side|fries|dessert/i.test(i.cat));
-  const list = mains.length ? mains : chain.items;
+export function bestProteinItem(items) {
+  if (!items?.length) return null;
+  return [...items].sort((a, b) => b.p - a.p)[0];
+}
+
+export function avgPrice(items) {
+  const priced = (items || []).filter((i) => i.price);
+  if (!priced.length) return null;
+  const mains = priced.filter((i) => !/side|fries|dessert|drink|dip|sauce/i.test(i.cat || ""));
+  const list = mains.length ? mains : priced;
   return list.reduce((s, i) => s + i.price, 0) / list.length;
 }
+
+// Macro goals: { protein (min g per meal), cal (max per meal), price (max $ per meal) }. Empty = no limit.
+export function hasGoals(goals) {
+  return Boolean(goals && (goals.protein || goals.cal || goals.price));
+}
+
+export function fitsGoals(item, goals) {
+  if (!hasGoals(goals)) return false;
+  if (goals.protein && item.p < goals.protein) return false;
+  if (goals.cal && item.cal > goals.cal) return false;
+  if (goals.price && (item.price == null || item.price > goals.price)) return false;
+  return true;
+}
+
+export const proteinPerDollar = (i) => (i.price ? i.p / i.price : 0);

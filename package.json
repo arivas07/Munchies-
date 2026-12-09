@@ -5,8 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:init:local": "wrangler d1 execute munchies-db --local --file=schema.sql",
-    "db:init:remote": "wrangler d1 execute munchies-db --remote --file=schema.sql"
+    "db:init:local": "wrangler d1 execute munchies-db --local --file=migrations/0001_initial.sql && wrangler d1 execute munchies-db --local --file=migrations/0002_features.sql"
   },
   "devDependencies": {
     "wrangler": "^4.50.0"
