@@ -7,6 +7,7 @@ import {
   syncPicks, stopPicking, togglePick, toggleFavorite, catText, modal, travelMin, travelText,
 } from "../core.js";
 import { renderMap, destroyMap } from "../map.js";
+import { tasteFor } from "../taste.js";
 
 const FETCH_RADII = [3, 5, 10, 15];
 const fetchRadiusFor = (d) => FETCH_RADII.find((r) => r >= d) || 15;
@@ -206,8 +207,16 @@ function applyFilters(list, f) {
   };
   const sorter = sorters[f.sort] || sorters.distance;
   // Reported-closed places sink to the bottom; at night, 24-hour places float to the top.
+  // While picking for a group: places the group chose before (or the same chain elsewhere) come first,
+  // best match first; places it voted down or vetoed go to the bottom.
+  const taste = state.picking ? state.groupTaste : null;
+  for (const p of [...out, ...maybe]) p.taste = taste ? tasteFor(p, taste) : null;
+  const tier = (p) => (!p.taste ? 0 : p.taste.history >= 0.3 ? p.taste.history : p.taste.history < 0 ? -1 : 0);
   const order = (a, b) =>
-    (a.closedReports >= 2) - (b.closedReports >= 2) || (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) || sorter(a, b);
+    (a.closedReports >= 2) - (b.closedReports >= 2) ||
+    tier(b) - tier(a) ||
+    (night ? (b.hours.always ? 1 : 0) - (a.hours.always ? 1 : 0) : 0) ||
+    sorter(a, b);
   return { list: out.sort(order), maybe: maybe.sort(order) };
 }
 
@@ -246,6 +255,7 @@ function placeCard(p) {
         <div class="meta">${catText(p.categories)}</div>
         <div class="meta">${p.distance.toFixed(1)} mi · ${travelText(p)} · ${p.kind === "sit" ? "Sit-down" : "Fast food"} · ${p.chain ? "Chain" : "Local"}${p.driveThrough ? ` · <span title="${p.driveThruLikely ? "This chain usually has a drive-thru" : "Drive-thru"}">drive-thru</span>` : ""}</div>
         ${statusLine(p)}
+        ${p.taste?.reason ? `<div class="taste-line ${p.taste.history < 0 ? "neg" : ""}">${p.taste.history < 0 ? "" : "★ "}${esc(p.taste.reason)}</div>` : ""}
         ${p.closedReports ? `<div class="status closed small">Reported closed by ${p.closedReports} ${p.closedReports === 1 ? "person" : "people"}</div>` : ""}
         ${macro}
       </a>
@@ -595,6 +605,8 @@ function deckCard(p, i, total, cls, noHours) {
   else if (noHours) note = `<p class="deck-note warn">Its hours aren't listed, so it might be closed. Check before you go.</p>`;
   else if (p.hours.open === true && p.hours.minutesLeft != null && p.hours.minutesLeft <= 60)
     note = `<p class="deck-note warn">Closes in ${p.hours.minutesLeft} min and it's ${travelText(p)} away.${t + 5 >= p.hours.minutesLeft ? " You might not make it." : ""}</p>`;
+  else if (p.taste?.reason)
+    note = `<p class="deck-note ${p.taste.history < 0 ? "warn" : "taste"}">${p.taste.history < 0 ? "" : "★ "}${esc(p.taste.reason)}</p>`;
   else {
     const bits = [p.chain ? "Chain" : "Local spot", p.kind === "sit" ? "sit-down" : "fast food"];
     if (p.driveThrough) bits.push("drive-thru");
