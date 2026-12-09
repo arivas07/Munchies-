@@ -15,9 +15,28 @@ const fetchRadiusFor = (d) => FETCH_RADII.find((r) => r >= d) || 15;
 const isNight = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 5;
 const nightOn = () => isNight() && sessionStorage.getItem("munchies:nightOff") !== "1";
 
+const isiPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+
+function locError() {
+  const e = state.locError;
+  if (!e) return "";
+  const fix = e.denied
+    ? isiPhone
+      ? `To turn it on: open <b>Settings → Privacy &amp; Security → Location Services</b>, make sure it's on, then find your browser (Safari or Chrome) and pick <b>While Using the App</b>. In Safari you can also tap <b>aA</b> in the address bar → <b>Website Settings</b> → <b>Location: Allow</b>. Then reload this page.`
+      : `To turn it on, tap the lock or settings icon next to the web address, set <b>Location</b> to <b>Allow</b>, and reload. Also check that location is on in your phone's settings.`
+    : `Make sure location is turned on in your phone's settings and try again, or just type your city or ZIP code.`;
+  return `<div class="loc-error" role="alert">
+      <p><strong>📍 ${esc(e.message)}</strong></p>
+      <p class="small">${fix}</p>
+      <p class="small">Quickest fix: type your <b>ZIP code</b> ${state.loc ? "in the box above" : "below"} instead.</p>
+      <button class="link small" data-action="dismiss-loc-error">Dismiss</button>
+    </div>`;
+}
+
 function locationBar() {
   if (!state.loc) {
     return `
+      ${locError()}
       <section class="locate">
         <h1>Hungry? Let's find food nearby.</h1>
         <p class="muted">Late-night spots, cheap eats and high-protein picks near you.</p>
@@ -43,7 +62,8 @@ function locationBar() {
         <button class="${state.travel === "drive" ? "on" : ""}" data-travel="drive">🚗 Driving</button>
         <button class="${state.travel === "walk" ? "on" : ""}" data-travel="walk">🚶 Walking</button>
       </span>
-    </div>`;
+    </div>
+    ${locError()}`;
 }
 
 function nightBanner() {
@@ -234,7 +254,9 @@ function renderResults() {
   if (state.loading) {
     meta.innerHTML = "";
     el.className = "grid";
-    el.innerHTML = Array.from({ length: 6 }, () => `<div class="card skeleton"></div>`).join("");
+    el.innerHTML =
+      `<p class="loading-note muted" role="status">🔎 Finding food near ${esc(state.loc.label)}… <span class="small">The first search in a new area can take 10 to 20 seconds. After that it's quick.</span></p>` +
+      Array.from({ length: 6 }, () => `<div class="card skeleton"></div>`).join("");
     return;
   }
   if (state.error) {
@@ -291,6 +313,8 @@ async function loadSummary(places) {
   } catch {}
 }
 
+let loadTicket = 0;
+
 export async function loadPlaces(force = false) {
   if (!state.loc) return;
   const radius = fetchRadiusFor(state.filters.distance);
@@ -299,15 +323,18 @@ export async function loadPlaces(force = false) {
     const [la, lo, r] = state.fetchedKey.split(",").map(Number);
     if (la === state.loc.lat && lo === state.loc.lon && r >= radius) return renderResults();
   }
+  const ticket = ++loadTicket; // a newer search (new location or distance) wins over an older one still running
   state.loading = true;
   state.error = null;
   renderResults();
   try {
     const places = await fetchNearby(state.loc, radius);
     await loadSummary(places);
+    if (ticket !== loadTicket) return;
     state.places = places;
     state.fetchedKey = key;
   } catch (e) {
+    if (ticket !== loadTicket) return;
     state.error = e.message;
   }
   state.loading = false;
@@ -404,6 +431,10 @@ function bind() {
       save("view", state.view);
       return renderResults();
     } else if (a === "use-location") return useMyLocation(t);
+    else if (a === "dismiss-loc-error") {
+      state.locError = null;
+      return renderDiscover();
+    }
     else if (a === "toggle-filters") state.filtersOpen = !state.filtersOpen;
     else if (a === "surprise") return surprise();
     else if (a === "post-workout") {
@@ -429,18 +460,20 @@ function bind() {
 
 async function useMyLocation(btn) {
   btn.disabled = true;
-  const old = btn.textContent;
   btn.textContent = "Finding you…";
   try {
-    setLocation(await getBrowserLocation());
+    const loc = await getBrowserLocation();
+    state.locError = null;
+    setLocation(loc);
   } catch (e) {
-    toast(e.message + " Type a city or ZIP instead.", "error");
-    btn.disabled = false;
-    btn.textContent = old;
+    state.locError = { message: e.message, denied: !!e.denied };
+    renderDiscover();
+    $('[data-form="geocode"] input')?.focus();
   }
 }
 
 function setLocation(loc) {
+  state.locError = null;
   state.loc = { lat: +loc.lat.toFixed(4), lon: +loc.lon.toFixed(4), label: loc.label };
   save("loc", state.loc);
   state.fetchedKey = null;

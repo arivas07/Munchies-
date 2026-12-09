@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:init:local": "wrangler d1 execute munchies-db --local --file=migrations/0001_initial.sql && wrangler d1 execute munchies-db --local --file=migrations/0002_features.sql && wrangler d1 execute munchies-db --local --file=migrations/0003_community.sql"
+    "db:init:local": "wrangler d1 execute munchies-db --local --file=migrations/0001_initial.sql && wrangler d1 execute munchies-db --local --file=migrations/0002_features.sql && wrangler d1 execute munchies-db --local --file=migrations/0003_community.sql && wrangler d1 execute munchies-db --local --file=migrations/0004_area_cache.sql"
   },
   "devDependencies": {
     "wrangler": "^4.50.0"

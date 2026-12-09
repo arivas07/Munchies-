@@ -6,7 +6,7 @@ import { findChain, avgPrice, bestProteinItem, placeItems, healthiestItem } from
 const STORE_BRANDS = "7-Eleven|Wawa|Sheetz|QuikTrip|QT|Casey's|Casey's General Store|Kwik Trip|Royal Farms|Buc-ee's";
 
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
-const CACHE_MIN = 30;
+const CACHE_MIN = 6 * 60; // opening hours are worked out live from the saved tags, so a few hours is fine
 
 // Friendly food categories, built from OSM "cuisine" values.
 export const CATEGORIES = [
@@ -57,8 +57,20 @@ export function getBrowserLocation() {
     if (!navigator.geolocation) return reject(new Error("Your browser can't share location."));
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, label: "Your location" }),
-      (err) => reject(new Error(err.code === 1 ? "Location permission was denied." : "Couldn't get your location.")),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 }
+      (err) =>
+        reject(
+          Object.assign(
+            new Error(
+              err.code === 1
+                ? "Your phone or browser blocked location for this site."
+                : err.code === 3
+                  ? "Finding your location took too long."
+                  : "Your phone couldn't figure out where you are right now."
+            ),
+            { denied: err.code === 1 }
+          )
+        ),
+      { enableHighAccuracy: false, timeout: 20000, maximumAge: 10 * 60000 }
     );
   });
 }
@@ -98,26 +110,93 @@ export const DIETS = [
 
 // ---------- Overpass ----------
 
-async function overpass(query) {
-  let lastErr;
-  for (const endpoint of OVERPASS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "data=" + encodeURIComponent(query),
-      });
-      if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
-      const data = await res.json();
-      // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
-      // Treat that as a failure (and try the next server) instead of "nothing nearby".
-      if (data.remark && /error|timed out|out of memory/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
-      return data;
-    } catch (e) {
-      lastErr = e;
-    }
+async function overpassOnce(endpoint, query, signal) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: "data=" + encodeURIComponent(query),
+    signal,
+  });
+  if (!res.ok) throw new Error(`Map data server busy (${res.status})`);
+  const data = await res.json();
+  // A timed-out or overloaded query still answers "200 OK", with a "remark" and no places.
+  // Treat that as a failure instead of "nothing nearby".
+  if (data.remark && /error|timed out|out of memory/i.test(data.remark)) throw new Error("Map data server busy (timeout)");
+  return data;
+}
+
+// Ask the main server; if it hasn't answered in a few seconds, ask the backup too and use
+// whichever answers first. Give up after timeoutMs instead of spinning forever.
+function overpass(query, { hedgeMs = 4000, timeoutMs = 25000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const ctrls = [];
+    let started = 0;
+    let failed = 0;
+    let lastErr;
+    let done = false;
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hedge);
+      clearTimeout(timer);
+      ctrls.forEach((c) => c.abort());
+      fn(v);
+    };
+    const fail = () =>
+      finish(
+        reject,
+        new Error(lastErr?.message?.includes("busy") ? lastErr.message + ". Try again in a minute." : "Couldn't load nearby places. Check your connection and try again.")
+      );
+    const start = () => {
+      if (done || started >= OVERPASS.length) return;
+      const c = new AbortController();
+      ctrls.push(c);
+      overpassOnce(OVERPASS[started++], query, c.signal).then(
+        (v) => finish(resolve, v),
+        (e) => {
+          lastErr = e;
+          if (++failed >= OVERPASS.length) fail();
+          else start();
+        }
+      );
+    };
+    const hedge = setTimeout(start, hedgeMs);
+    const timer = setTimeout(() => {
+      lastErr = new Error("Map data server busy (slow)");
+      fail();
+    }, timeoutMs);
+    start();
+  });
+}
+
+// Our own server keeps a shared copy of each area, so only the first person nearby waits on OpenStreetMap.
+async function fetchFromMunchies(loc, radiusMiles) {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), 30000);
+  try {
+    const res = await fetch(`/api/nearby?lat=${loc.lat}&lon=${loc.lon}&r=${radiusMiles}`, { signal: c.signal });
+    if (!res.ok) throw new Error("nearby " + res.status);
+    const list = await res.json();
+    if (!Array.isArray(list)) throw new Error("nearby bad body");
+    return list;
+  } finally {
+    clearTimeout(timer);
   }
-  throw new Error(lastErr?.message?.includes("busy") ? lastErr.message + ". Try again in a minute." : "Couldn't load nearby places. Check your connection and try again.");
+}
+
+async function fetchFromOverpass(loc, radiusMiles) {
+  const around = `(around:${Math.round(radiusMiles * 1609.34)},${loc.lat},${loc.lon})`;
+  // Gas stations are a separate, optional request that runs alongside the restaurants.
+  const storesP = overpass(
+    `[out:json][timeout:15];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`,
+    { timeoutMs: 15000 }
+  ).catch(() => ({ elements: [] }));
+  const food = await overpass(
+    `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`
+  );
+  const stores = await Promise.race([storesP, new Promise((r) => setTimeout(() => r({ elements: [] }), 3000))]);
+  const seen = new Set();
+  return [...food.elements, ...stores.elements].map(slim).filter((r) => r && !seen.has(r.id) && seen.add(r.id));
 }
 
 function cacheGet(key) {
@@ -133,28 +212,24 @@ function cacheSet(key, v) {
   } catch {
     // storage full: clear old place caches and move on
     Object.keys(localStorage).filter((k) => /^places\d?:/.test(k)).forEach((k) => localStorage.removeItem(k));
+    try {
+      localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }));
+    } catch {}
   }
 }
 
 export async function fetchNearby(loc, radiusMiles) {
-  const meters = Math.round(radiusMiles * 1609.34);
-  const key = `places3:${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}:${radiusMiles}`;
-  let raw = cacheGet(key);
+  const at = `${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}`;
+  // A saved bigger search covers a smaller one.
+  let raw = null;
+  for (const r of [3, 5, 10, 15]) if (r >= radiusMiles && !raw?.length) raw = cacheGet(`places4:${at}:${r}`);
   if (!raw?.length) {
-    const around = `(around:${meters},${loc.lat},${loc.lon})`;
-    // Restaurants first. Gas stations are a separate, optional request: if it's slow or fails,
-    // the restaurants still show.
-    const food = await overpass(
-      `[out:json][timeout:25];nwr["amenity"~"^(fast_food|restaurant|cafe|food_court|ice_cream)$"]["name"]${around};out center tags 2500;`
-    );
-    const stores = await overpass(
-      `[out:json][timeout:15];nwr["shop"="convenience"]["brand"~"^(${STORE_BRANDS})$",i]${around};out center tags 300;`
-    ).catch(() => ({ elements: [] }));
-    const seen = new Set();
-    raw = [...food.elements, ...stores.elements]
-      .map(slim)
-      .filter((r) => r && !seen.has(r.id) && seen.add(r.id));
-    if (raw.length) cacheSet(key, raw); // never remember an empty result
+    try {
+      raw = await fetchFromMunchies(loc, radiusMiles);
+    } catch {
+      raw = await fetchFromOverpass(loc, radiusMiles); // our server had trouble: go straight to the map servers
+    }
+    if (raw.length) cacheSet(`places4:${at}:${radiusMiles}`, raw); // never remember an empty result
   }
   return raw.map((r) => enrich(r, loc));
 }
