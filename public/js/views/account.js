@@ -1,5 +1,6 @@
 // Log in / sign up, forgot password, and the account page (goals, password, alerts, install).
-import { view, esc, toast, api, go, state, afterLogin, saveGoals, recoveryCodeModal, requireUserView, $ } from "../core.js";
+import { view, esc, toast, api, go, state, afterLogin, saveGoals, recoveryCodeModal, requireUserView, $, load, save, feedbackModal } from "../core.js";
+import { showTour } from "./welcome.js";
 import { notificationsSupported, enableNotifications } from "../notify.js";
 
 const nextFrom = () => new URLSearchParams(location.hash.split("?")[1] || "").get("next") || "#/groups";
@@ -34,7 +35,9 @@ export function renderLogin(mode = "login") {
     const btn = form.querySelector("button.btn");
     btn.disabled = true;
     try {
+      if (mode === "signup" && load("invite")) data.inviteCode = load("invite");
       const res = await api(`/auth/${mode}`, { method: "POST", body: data });
+      if (res.recoveryCode) save("invite", null);
       await afterLogin(res.user);
       if (res.recoveryCode) {
         recoveryCodeModal(res.recoveryCode, {
@@ -154,7 +157,15 @@ export function renderAccount() {
           </div>
           <button class="link" data-action="logout">Log out</button>`
         : ""
-    }`;
+    }
+    <section class="panel">
+      <h2>💬 Help & feedback</h2>
+      <div class="row">
+        <button class="btn ghost" data-global="feedback">💬 Send feedback</button>
+        <button class="btn ghost" data-global="tour">❓ How Munchies works</button>
+        ${u?.isAdmin ? `<a class="btn ghost" href="#/admin">🛠️ Admin</a>` : ""}
+      </div>
+    </section>`;
 
   if (location.hash.includes("goals")) setTimeout(() => $("#goals")?.scrollIntoView({ behavior: "smooth" }), 50);
 

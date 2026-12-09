@@ -1,10 +1,10 @@
 // Place page: details, menu + macros (chain + community), meal builder, favorites, reports.
-import { fetchPlace, directionsUrl, refreshDerived } from "../places.js";
+import { fetchPlace, directionsUrl, refreshDerived, applyCommunityHours, DIETS } from "../places.js";
 import { hoursStatus, weekLines } from "../hours.js";
 import { MENU_DATA_NOTE, placeItems, fitsGoals, hasGoals, proteinPerDollar } from "../menus.js";
 import {
   $, view, esc, money, dollars, round, save, toast, api, go, state, modal, pickingBanner, syncPicks, togglePick,
-  toggleFavorite, catText, macroPills, localDay,
+  toggleFavorite, catText, macroPills, localDay, fmtDate, travelMin, travelText, shareLink, shareUrls,
 } from "../core.js";
 
 let current = null; // the place being shown
@@ -18,6 +18,9 @@ export async function renderPlace(id) {
     if (!place) place = await fetchPlace(id, state.loc);
     const extra = await api(`/places/${encodeURIComponent(id)}`).catch(() => ({ items: [], reports: {}, favorite: null }));
     place.communityItems = extra.items;
+    place.votes = extra.votes || {};
+    place.hoursInfo = extra.hours || null;
+    if (extra.hours) applyCommunityHours(place, extra.hours.hours);
     place.reports = extra.reports || {};
     place.closedReports = place.reports.closed?.count || 0;
     if (extra.favorite && state.favorites.has(id)) state.favorites.get(id).usual = extra.favorite.usual;
@@ -58,12 +61,13 @@ function draw() {
       <div>
         <h1>${esc(place.name)}</h1>
         <div class="meta">${catText(place.categories)} · ~$${Math.round(place.mealPrice)} a meal${place.mealPriceEstimated ? " (est.)" : ""}</div>
-        <div class="meta">${place.kind === "sit" ? "🪑 Sit-down" : "⚡ Fast food"} · ${place.chain ? "Chain" : "🏠 Local"}${place.driveThrough ? (place.driveThruLikely ? " · 🚗 Usually has a drive-thru" : " · 🚗 Drive-thru") : ""}${place.delivery ? " · 🛵 Delivery" : ""}${place.vegFriendly ? " · 🌱 Veg-friendly" : ""}</div>
-        ${place.distance != null ? `<div class="meta">${place.distance.toFixed(1)} mi away · ~${place.driveMin} min drive</div>` : ""}
+        <div class="meta">${place.kind === "sit" ? "🪑 Sit-down" : "⚡ Fast food"} · ${place.chain ? "Chain" : "🏠 Local"}${place.driveThrough ? (place.driveThruLikely ? " · 🚗 Usually has a drive-thru" : " · 🚗 Drive-thru") : ""}${place.delivery ? " · 🛵 Delivery" : ""}</div>
+        ${place.diets?.length ? `<div class="meta">Options for: ${DIETS.filter((d) => place.diets.includes(d.key)).map((d) => d.label).join(" · ")}</div>` : ""}
+        ${place.distance != null ? `<div class="meta">${place.distance.toFixed(1)} mi away · ${travelText(place)}</div>` : ""}
         ${place.address ? `<div class="meta">${esc(place.address)}</div>` : ""}
         <div class="status ${statusClass}">${esc(h.label)}${
-          h.open && h.minutesLeft != null && place.driveMin != null && h.minutesLeft <= 60
-            ? place.driveMin + 5 >= h.minutesLeft
+          h.open && h.minutesLeft != null && place.distance != null && h.minutesLeft <= 60
+            ? travelMin(place) + 5 >= h.minutesLeft
               ? " · ⛔ you might not make it in time"
               : ` · ${h.minutesLeft} min left`
             : ""
@@ -72,6 +76,7 @@ function draw() {
       <div class="place-actions">
         <button class="btn ghost" data-act="fav">${fav ? "❤️ Saved" : "🤍 Save"}</button>
         <a class="btn" href="${directionsUrl(place)}" target="_blank" rel="noopener">🧭 Directions</a>
+        <button class="btn ghost" data-act="share">📤 Share</button>
         ${place.phone ? `<a class="btn ghost" href="tel:${esc(place.phone.replace(/[^+\d]/g, ""))}">📞 Call</a>` : ""}
         ${place.website && /^https?:\/\//.test(place.website) ? `<a class="btn ghost" href="${esc(place.website)}" target="_blank" rel="noopener">🌐 Website</a>` : ""}
         ${state.picking ? `<button class="btn ${picked ? "picked" : ""}" data-pick="${esc(place.id)}">${picked ? "✓ Picked" : "+ Pick"}</button>` : ""}
@@ -88,7 +93,30 @@ function draw() {
           </section>`
         : ""
     }
-    ${lines.length ? `<details class="hours"><summary>Hours</summary><table>${lines.map((l) => `<tr><td>${l.day}</td><td>${esc(l.text)}</td></tr>`).join("")}</table></details>` : ""}
+    <section class="panel hours-panel">
+      <div class="menu-head">
+        <h2>Hours</h2>
+        <button class="link" data-act="hours">${lines.length ? "✏️ Fix hours" : "➕ Add hours"}</button>
+      </div>
+      ${
+        lines.length
+          ? `<table class="hours-table">${lines.map((l) => `<tr><td>${l.day}</td><td>${esc(l.text)}</td></tr>`).join("")}</table>
+             <p class="muted small">${
+               place.hoursSource === "community"
+                 ? `👥 Added by ${esc(place.hoursInfo?.by || "a Munchies user")}${place.hoursInfo?.at ? ` on ${fmtDate(place.hoursInfo.at)}` : ""}`
+                 : "From OpenStreetMap"
+             }</p>
+             ${voteRow("hours", "Are these hours right?")}`
+          : `<p class="muted">No hours available yet. Know them? Add them so everyone can see when it's open.</p>`
+      }
+    </section>
+    <section class="delivery">
+      <span>🛵 Get it delivered:</span>
+      <a class="btn small ghost" href="https://www.doordash.com/search/store/${encodeURIComponent(place.name)}/" target="_blank" rel="noopener">DoorDash</a>
+      <a class="btn small ghost" href="https://www.ubereats.com/search?q=${encodeURIComponent(place.name)}" target="_blank" rel="noopener">Uber Eats</a>
+      <a class="btn small ghost" href="https://www.grubhub.com/search?queryText=${encodeURIComponent(place.name)}" target="_blank" rel="noopener">Grubhub</a>
+      <span class="muted small">Searches the app for this place, if it delivers to you.</span>
+    </section>
     <section class="menu" id="menu"></section>
     <div class="row space-top">
       <button class="link" data-act="add-item">➕ Add a menu item</button>
@@ -104,10 +132,11 @@ function draw() {
 function bind() {
   const root = view();
   root.onclick = async (e) => {
-    const t = e.target.closest("[data-pick], [data-act], [data-add], [data-del], [data-show], [data-qty], [data-meal]");
+    const t = e.target.closest("[data-pick], [data-act], [data-add], [data-del], [data-show], [data-qty], [data-meal], [data-vote]");
     if (!t) return;
     try {
       if (t.dataset.pick) return togglePick(current, t);
+      if (t.dataset.vote) return castVote(t.closest("[data-vote-item]").dataset.voteItem, Number(t.dataset.vote));
       if (t.dataset.show) {
         menuOpts.show = t.dataset.show;
         return renderMenu();
@@ -133,6 +162,8 @@ function bind() {
       }
       if (act === "add-item") return addItemDialog();
       if (act === "report") return reportDialog();
+      if (act === "hours") return hoursDialog();
+      if (act === "share") return shareLink(shareUrls.place(current), { title: current.name, text: `${current.name} on Munchies` });
     } catch (err) {
       toast(err.message, "error");
     }
@@ -222,7 +253,7 @@ function renderMenu() {
                 const fits = fitsGoals(i, goals);
                 const payload = esc(JSON.stringify({ name: i.name, cal: i.cal, p: i.p, c: i.c, f: i.f, price: i.price ?? null }));
                 return `
-        <div class="item ${fits ? "fits" : ""}">
+        <div class="item ${fits ? "fits" : ""} ${isFlagged(itemKey(i)) ? "flagged" : ""}">
           <div class="item-top">
             <div><div class="item-name">${esc(i.name)}</div><div class="muted small">${esc(i.cat || "")}${i.community ? " · 👥 community" : ""}</div></div>
             <div class="item-price">${i.price != null ? money(i.price) : "–"}</div>
@@ -235,6 +266,7 @@ function renderMenu() {
             <button class="btn small ghost" data-add="${payload}">+ Add to meal</button>
             ${i.community && i.mine ? `<button class="link danger small" data-del="${i.id}">Remove</button>` : ""}
           </div>
+          ${voteRow(itemKey(i), "Still accurate?")}
         </div>`;
               })
               .join("")
@@ -345,6 +377,136 @@ async function logMeal() {
   save("meal", null);
   renderMeal();
   toast("📒 Logged to today's tracker");
+}
+
+// ---------- "still accurate?" votes ----------
+
+// Chain items are voted on by name; community items by their id.
+const itemKey = (i) => (i.community ? `c${i.id}` : i.name).slice(0, 100);
+const isFlagged = (key) => {
+  const v = current.votes?.[key];
+  return Boolean(v && v.down >= 2 && v.down > v.up);
+};
+
+function voteRow(key, question) {
+  const v = current.votes?.[key] || { up: 0, down: 0, mine: 0 };
+  return `
+    <div class="vote" data-vote-item="${esc(key)}">
+      <span class="muted small">${question}</span>
+      <button class="vote-btn ${v.mine === 1 ? "on" : ""}" data-vote="1" aria-pressed="${v.mine === 1}" aria-label="Yes, still accurate">👍 ${v.up || ""}</button>
+      <button class="vote-btn ${v.mine === -1 ? "on down" : ""}" data-vote="-1" aria-pressed="${v.mine === -1}" aria-label="No, this is off">👎 ${v.down || ""}</button>
+      ${isFlagged(key) ? `<span class="flag small">⚠️ People say this may be off</span>` : ""}
+    </div>`;
+}
+
+async function castVote(item, value) {
+  if (!state.user) {
+    toast("Log in to vote.");
+    return go(`#/login?next=${encodeURIComponent(location.hash)}`);
+  }
+  const mine = current.votes?.[item]?.mine || 0;
+  const { votes } = await api(`/places/${current.id}/votes`, {
+    method: "POST",
+    body: { item, value: mine === value ? 0 : value, placeName: current.name },
+  });
+  current.votes = votes;
+  draw();
+}
+
+// ---------- community hours ----------
+
+const WEEK = [["Mo", "Monday", 1], ["Tu", "Tuesday", 2], ["We", "Wednesday", 3], ["Th", "Thursday", 4], ["Fr", "Friday", 5], ["Sa", "Saturday", 6], ["Su", "Sunday", 0]];
+const hhmm = (mins) => `${String(Math.floor((mins % 1440) / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+
+function hoursDialog() {
+  if (!state.user) {
+    toast("Log in to add hours.");
+    return go(`#/login?next=${encodeURIComponent(location.hash)}`);
+  }
+  const week = current.week;
+  const always = week && week.every((d) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 1440);
+  const rows = WEEK.map(([code, name, idx]) => {
+    const iv = week?.[idx] || [];
+    const closed = week ? iv.length === 0 : false;
+    const open = iv.length ? hhmm(iv[0][0]) : "";
+    const close = iv.length ? hhmm(iv[iv.length - 1][1]) : "";
+    return `
+      <tr data-day="${code}">
+        <td>${name}</td>
+        <td><input type="time" name="open-${code}" value="${open}" aria-label="${name} opens" ${closed ? "disabled" : ""}></td>
+        <td><input type="time" name="close-${code}" value="${close}" aria-label="${name} closes" ${closed ? "disabled" : ""}></td>
+        <td><label class="radio small"><input type="checkbox" name="closed-${code}" ${closed ? "checked" : ""}> Closed</label></td>
+      </tr>`;
+  }).join("");
+  const m = modal(`
+    <h2>${week ? "Fix" : "Add"} hours</h2>
+    <p class="muted small">For ${esc(current.name)}. If it closes after midnight, just enter the closing time (like 2:00 AM).</p>
+    <form data-form="hours" class="stack">
+      <label class="radio"><input type="checkbox" name="always" ${always ? "checked" : ""}> Open 24 hours, every day</label>
+      <table class="hours-edit ${always ? "off" : ""}"><thead><tr><th></th><th>Opens</th><th>Closes</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      <button type="button" class="link" data-copy-monday>Copy Monday to every day</button>
+      <p class="error" role="alert"></p>
+      <div class="row"><button class="btn">Save hours</button><button type="button" class="btn ghost" data-close>Cancel</button></div>
+    </form>`);
+  const form = m.el.querySelector("form");
+  const f = form.elements;
+  form.onchange = (e) => {
+    const n = e.target.name || "";
+    if (n === "always") form.querySelector(".hours-edit").classList.toggle("off", e.target.checked);
+    if (n.startsWith("closed-")) {
+      const code = n.slice(7);
+      f[`open-${code}`].disabled = f[`close-${code}`].disabled = e.target.checked;
+    }
+  };
+  form.querySelector("[data-copy-monday]").onclick = () => {
+    for (const [code] of WEEK.slice(1)) {
+      f[`open-${code}`].value = f["open-Mo"].value;
+      f[`close-${code}`].value = f["close-Mo"].value;
+      f[`closed-${code}`].checked = f["closed-Mo"].checked;
+      f[`open-${code}`].disabled = f[`close-${code}`].disabled = f["closed-Mo"].checked;
+    }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const err = form.querySelector(".error");
+    let hours;
+    if (f.always.checked) hours = "24/7";
+    else {
+      const days = [];
+      for (const [code, name] of WEEK) {
+        if (f[`closed-${code}`].checked) {
+          days.push([code, "off"]);
+          continue;
+        }
+        const o = f[`open-${code}`].value;
+        const c = f[`close-${code}`].value;
+        if (!o || !c) return (err.textContent = `Add opening and closing times for ${name}, or mark it closed.`);
+        days.push([code, `${o}-${c === "00:00" ? "24:00" : c}`]);
+      }
+      // Group days in a row with the same hours: "Mo-Th 11:00-22:00; Fr-Sa 11:00-02:00; Su off"
+      const rules = [];
+      for (let i = 0; i < days.length; ) {
+        let j = i;
+        while (j + 1 < days.length && days[j + 1][1] === days[i][1]) j++;
+        rules.push(`${days[i][0]}${j > i ? `-${days[j][0]}` : ""} ${days[i][1]}`);
+        i = j + 1;
+      }
+      hours = rules.join("; ");
+    }
+    try {
+      await api(`/places/${current.id}/hours`, { method: "POST", body: { hours, placeName: current.name } });
+      applyCommunityHours(current, hours);
+      const listed = state.places.find((p) => p.id === current.id);
+      if (listed && listed !== current) applyCommunityHours(listed, hours);
+      current.hoursInfo = { hours, by: state.user.displayName, at: Date.now(), mine: true };
+      if (current.votes) delete current.votes.hours;
+      m.close();
+      toast("🙏 Thanks! Everyone will see these hours now.");
+      draw();
+    } catch (e2) {
+      err.textContent = e2.message;
+    }
+  };
 }
 
 // ---------- community: add items + report problems ----------

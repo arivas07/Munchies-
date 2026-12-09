@@ -1,5 +1,5 @@
 // A live group session: picks, ranking, vetoes, drivers, budget, timer, tiebreaker wheel, ratings.
-import { $, view, esc, toast, api, state, requireUserView, startPicking, stopPicking, infoLine, dollars } from "../core.js";
+import { $, view, esc, toast, api, state, requireUserView, startPicking, stopPicking, infoLine, dollars, shareLink, shareUrls } from "../core.js";
 
 let spinning = false;
 
@@ -37,6 +37,11 @@ export async function renderSession(id) {
     const d = state.lastSession;
     try {
       if (act === "pick-more") return startPicking(id, d.group.name);
+      if (act === "share")
+        return shareLink(shareUrls.session(d.group.inviteCode, id), {
+          title: `Where should ${d.group.name} eat?`,
+          text: d.session.status !== "open" ? `See where ${d.group.name} is eating 🍔` : `Vote on where ${d.group.name} eats 🍔`,
+        });
       if (act === "add") {
         const s = d.suggestions.find((x) => x.placeId === place);
         await api(`/sessions/${id}/picks`, { method: "POST", body: { placeId: place, name, info: s?.info || null } });
@@ -194,6 +199,7 @@ function draw(d, refresh) {
       </div>
       <div class="place-actions">
         ${open ? `<button class="btn" data-act="pick-more">+ Add my picks</button>` : `<button class="btn ghost" data-act="reopen">Reopen voting</button>`}
+        ${d.group.inviteCode ? `<button class="btn ghost" data-act="share">📤 Share</button>` : ""}
       </div>
     </section>
 

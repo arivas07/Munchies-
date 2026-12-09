@@ -105,6 +105,7 @@ export const DEFAULT_FILTERS = {
   driveThru: false,
   favs: false,
   cats: [],
+  diets: [],
   sort: "distance",
 };
 
@@ -122,6 +123,7 @@ export const state = {
   myPicks: new Set(),
   favorites: new Map(), // placeId -> { name, info, usual }
   goals: load("goals") || null,
+  travel: load("travel") || "drive", // "drive" or "walk"
   meal: load("meal") || null, // { placeId, placeName, items: [{ name, cal, p, c, f, price, qty }] }
   installPrompt: null,
   timers: [],
@@ -320,4 +322,68 @@ export function recoveryCodeModal(code, { title = "Save your recovery code", onD
     }
   };
   return m;
+}
+
+// ---------- travel mode (walking or driving) ----------
+
+export const travelMin = (p) => (state.travel === "walk" ? p.walkMin : p.driveMin);
+export const travelText = (p) => (p.distance == null ? "" : `~${travelMin(p)} min ${state.travel === "walk" ? "walk" : "drive"}`);
+
+// ---------- sharing ----------
+
+// Short links that show a preview card in group chats (served by the worker as /j, /p and /i pages).
+export const shareUrls = {
+  group: (code) => `${location.origin}/j/${encodeURIComponent(code)}`,
+  session: (code, id) => `${location.origin}/j/${encodeURIComponent(code)}?s=${id}`,
+  place: (p) => `${location.origin}/p/${encodeURIComponent(p.id)}?n=${encodeURIComponent(p.name)}`,
+  invite: (code) => `${location.origin}/i/${encodeURIComponent(code)}`,
+};
+
+// Opens the phone's share sheet when there is one, otherwise copies the link.
+export async function shareLink(url, { title = "Munchies", text = "" } = {}) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text, url });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("🔗 Link copied. Paste it in your group chat.");
+  } catch {
+    prompt("Copy this link:", url);
+  }
+}
+
+// ---------- feedback ----------
+
+export function feedbackModal() {
+  const { el, close } = modal(`
+    <h2>💬 Send feedback</h2>
+    <p class="muted">Ideas, bugs, wrong info, anything. It goes straight to the person who makes Munchies.</p>
+    <form data-form="feedback" class="stack">
+      <div class="stars" role="radiogroup" aria-label="How do you like Munchies?">
+        ${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}"><span>${"★".repeat(1)}</span></label>`).join("")}
+      </div>
+      <textarea name="message" rows="5" maxlength="2000" required placeholder="What should we add, change or fix?"></textarea>
+      <div class="row wide"><button class="btn">Send</button><button type="button" class="btn ghost" data-close>Cancel</button></div>
+    </form>`);
+  const stars = [...el.querySelectorAll(".stars label")];
+  el.querySelector(".stars").addEventListener("change", (e) => {
+    const n = Number(e.target.value);
+    stars.forEach((s, i) => s.classList.toggle("on", i < n));
+  });
+  el.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    try {
+      await api("/feedback", { method: "POST", body: { message: f.message.value, rating: f.rating.value || null, page: location.hash || "#/" } });
+      close();
+      toast("🙏 Thanks! Your feedback was sent.");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
 }

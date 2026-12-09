@@ -10,10 +10,16 @@ Find late-night food near you, compare prices and macros, and vote with your fri
 - Sort by closest, cheapest, most protein, protein per dollar, or ⭐ Best for me (based on your macro goals).
 - Late-night mode turns on by itself between 10 PM and 5 AM: it shows places open late, with 24-hour places first.
 - Cards warn you when a place closes soon (or before you could get there) and when people have reported it closed.
+- Walking or driving: times and "you might not make it" warnings follow how you're getting there.
+- Diet filters: vegetarian, vegan, halal and gluten-free options (from map info and known chains).
+- 🎲 Surprise me picks a random place that fits your filters, favoring places that are open and fit your goals.
 
 **Menus and macros**
 - Calories, protein, carbs, fat and price for 45 chains and late-night gas stations (Wawa, Sheetz, 7-Eleven, Casey's). The numbers are approximate; each menu links to the chain's official nutrition page.
 - Anyone logged in can add menu items for local places and report wrong info (closed, wrong hours, prices or menu).
+- Anyone logged in can add or fix a place's hours. Hours added on Munchies are used everywhere on the site.
+- "Still accurate?" 👍/👎 votes on menu items and hours. Items with 2+ 👎 (and more 👎 than 👍) get a warning.
+- Delivery buttons open DoorDash, Uber Eats or Grubhub searches for the place.
 - Build a meal from a menu to see its totals against your goals, then log it to your tracker.
 - Save favorites, along with "my usual order".
 
@@ -22,6 +28,15 @@ Find late-night food near you, compare prices and macros, and vote with your fri
 - Set macro goals per meal (protein, calories, price) and per day.
 - The Tracker shows what you ate today against your daily goals, plus the last 7 days.
 - Install it to your home screen (it's a PWA). While it's open, it alerts you when a friend starts a session.
+
+**Sharing and feedback**
+- Share links for places, groups and sessions show a preview card in group chats (served from `/p/…`, `/j/…` and `/i/…`).
+- The admin can make invite links to the website itself (not a group) to get friends to try it. Signups from each link are counted.
+- 💬 Feedback (in the footer) goes to the admin page. New visitors get a short walkthrough (❓ How it works in the footer).
+
+**Admin page** (`#/admin`, only for accounts with `is_admin = 1`)
+- Usage numbers, feedback, invite links, reports, items flagged as not accurate, community menu items and hours, and users, with delete and reset buttons.
+- To make an account admin: `npx wrangler d1 execute munchies-db --remote --command "UPDATE users SET is_admin = 1 WHERE username = 'USERNAME'"`
 
 **Groups**
 - Create a group and share the invite link. The group's creator can remove members and make a new invite code.
@@ -51,7 +66,7 @@ Then open http://localhost:8787.
 New migrations must be applied to the live database before the code that uses them is deployed:
 
 ```bash
-npx wrangler d1 execute munchies-db --remote --file migrations/0002_features.sql
+npx wrangler d1 execute munchies-db --remote --file migrations/0003_community.sql
 ```
 
 ## Deploy

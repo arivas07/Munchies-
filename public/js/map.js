@@ -1,5 +1,5 @@
 // Map view (Leaflet + OpenStreetMap tiles), loaded only when someone opens the map.
-import { esc } from "./core.js";
+import { esc, travelText } from "./core.js";
 
 let loading = null;
 function loadLeaflet() {
@@ -51,7 +51,7 @@ export async function renderMap(el, loc, places) {
     const color = p.hours.open === true ? (p.hours.closingSoon ? "#f2b84b" : "#4cc38a") : p.hours.open === false ? "#f0645a" : "#a69e98";
     L.circleMarker([p.lat, p.lon], { radius: 7, color: "#141118", weight: 2, fillColor: color, fillOpacity: 0.95 })
       .bindPopup(
-        `<strong>${esc(p.name)}</strong><br>${esc(p.hours.label)}<br>${p.distance.toFixed(1)} mi · ~${p.driveMin} min drive<br>
+        `<strong>${esc(p.name)}</strong><br>${esc(p.hours.label)}<br>${p.distance.toFixed(1)} mi · ${travelText(p)}<br>
          <a href="#/place/${esc(p.id)}">Menu & details →</a>`
       )
       .addTo(layer);

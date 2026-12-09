@@ -1,6 +1,6 @@
 // Groups list, a group's page, and invite links.
 import { categoryInfo } from "../places.js";
-import { view, esc, toast, api, go, state, requireUserView, startPicking, infoLine, fmtDate } from "../core.js";
+import { view, esc, toast, api, go, state, requireUserView, startPicking, infoLine, fmtDate, shareLink, shareUrls } from "../core.js";
 
 export async function renderGroups() {
   if (state.user === null) return requireUserView("#/groups");
@@ -65,13 +65,15 @@ export async function renderGroups() {
 }
 
 export async function renderJoin(code) {
-  if (state.user === null) return requireUserView(`#/join/${code}`);
+  const back = location.hash.startsWith(`#/join/${code}`) ? location.hash : `#/join/${code}`;
+  if (state.user === null) return requireUserView(back);
   try {
     const { group } = await api("/groups/join", { method: "POST", body: { code } });
-    toast(`You joined ${group.name}!`);
-    go(`#/group/${group.id}`);
+    toast(`You're in ${group.name}!`);
+    const sid = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("s"));
+    go(Number.isInteger(sid) && sid > 0 ? `#/session/${sid}` : `#/group/${group.id}`);
   } catch (e) {
-    if (e.status === 401) return requireUserView(`#/join/${code}`);
+    if (e.status === 401) return requireUserView(back);
     view().innerHTML = `<div class="empty"><p>${esc(e.message)}</p><a class="btn" href="#/groups">Your groups</a></div>`;
   }
 }
@@ -110,7 +112,7 @@ export async function renderGroup(id) {
   if (myRender !== state.renderId) return;
   const { group, members, openSession, pastSessions, favorites, stats } = data;
   const isOwner = group.ownerId === state.user.id;
-  const link = `${location.origin}/#/join/${group.inviteCode}`;
+  const link = shareUrls.group(group.inviteCode);
   view().innerHTML = `
     <a class="back" href="#/groups">← Groups</a>
     <section class="place-head">
@@ -119,7 +121,7 @@ export async function renderGroup(id) {
         <div class="meta">Invite code <code class="big">${esc(group.inviteCode)}</code></div>
       </div>
       <div class="place-actions">
-        <button class="btn ghost" data-action="copy">🔗 Copy invite link</button>
+        <button class="btn ghost" data-action="copy">📤 Share invite link</button>
         ${isOwner ? `<button class="btn ghost" data-action="new-code" title="Old invite links stop working">🔄 New code</button>` : ""}
       </div>
     </section>
@@ -195,14 +197,7 @@ export async function renderGroup(id) {
         return renderGroup(id);
       }
       const a = t.dataset.action;
-      if (a === "copy") {
-        try {
-          await navigator.clipboard.writeText(link);
-          toast("Invite link copied. Send it to your group chat.");
-        } catch {
-          prompt("Copy this invite link:", link);
-        }
-      }
+      if (a === "copy") await shareLink(link, { title: `Join ${group.name} on Munchies`, text: `Join ${group.name} on Munchies 🍔` });
       if (a === "new-code" && confirm("Make a new invite code? The old code and link will stop working.")) {
         await api(`/groups/${id}/new-code`, { method: "POST" });
         toast("New invite code made");
