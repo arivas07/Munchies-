@@ -8,6 +8,7 @@ import { renderLogin, renderReset, renderAccount } from "./views/account.js";
 import { renderTracker } from "./views/tracker.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderWelcome, showTour } from "./views/welcome.js";
+import { renderProject, leaveProject } from "./views/project.js";
 import { feedbackModal } from "./core.js";
 import { report } from "./places.js";
 
@@ -67,6 +68,9 @@ function render() {
   state.renderId++;
   document.body.classList.remove("has-tray");
   view().onclick = view().onchange = view().oninput = view().onsubmit = null;
+  // The main link (no "#" at all) is the BMIS 235 project page; the app starts at "#/".
+  if (!location.hash) return renderProject();
+  leaveProject();
   renderHeader();
   if (state.user && !activityOn()) startActivityChecks();
   const [page, arg] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
@@ -122,6 +126,7 @@ loadUser()
   .then(render)
   .then(() => {
     // First visit on this device: show the walkthrough (invite and group links show their own pages first).
+    if (!location.hash) return; // project page
     const page = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
     if (["", "place", "groups", "tracker", "account"].includes(page)) showTour();
   });

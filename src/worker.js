@@ -34,7 +34,7 @@ export default {
         return await shareRoute(request, env, url);
       } catch (err) {
         console.error(err);
-        return Response.redirect(url.origin + "/", 302);
+        return Response.redirect(url.origin + "/#/", 302);
       }
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);

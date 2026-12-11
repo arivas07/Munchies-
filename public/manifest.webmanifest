@@ -2,7 +2,7 @@
   "name": "Munchies",
   "short_name": "Munchies",
   "description": "Find late-night food nearby, compare prices and macros, and vote with your friends on where to eat.",
-  "start_url": "/",
+  "start_url": "/#/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#141118",
