@@ -594,3 +594,7 @@ html:has(body.project-mode) { scroll-snap-type: y proximity; }
 .pj-dots a.on { background: var(--pj-accent); transform: scale(1.35); }
 @media (max-width: 640px) { .pj-dots { display: none; } .pj-sec { padding: 4.5rem 1.1rem 4rem; } .pj-open { padding: 1.3rem 1.4rem; } }
 @media (prefers-reduced-motion: reduce) { .pj-next { animation: none; } .pj-open { transition: none; } }
+.pj-changes { margin: .9rem 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .5rem 1.4rem; font-size: clamp(.9rem, 1.3vw, 1.02rem); font-weight: 400; color: #d6cfc4; line-height: 1.35; }
+.pj-changes li { padding-left: 1rem; position: relative; }
+.pj-changes li::before { content: ""; position: absolute; left: 0; top: .5em; width: .45rem; height: .45rem; border-radius: 50%; background: var(--pj-accent); }
+#pj-result .pj-lines dd { font-size: clamp(1.1rem, 2.1vw, 1.6rem); }

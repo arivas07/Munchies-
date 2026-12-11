@@ -10,9 +10,14 @@ const PAGE = {
   name: "Arnie Rivas",
   course: "BMIS 235 · Final Project · Gonzaga University",
   problem: {
-    problem: null, // What's slow, broken or missing, and for whom?
-    found: null, // What you noticed, and how you know it's real.
-    fixed: null, // How you'd know your solution worked.
+    // What's slow, broken or missing, and for whom?
+    problem:
+      "The problem I'm solving is choosing a place to eat for when all my friends are together and we can't come to a consensus.",
+    // What you noticed, and how you know it's real.
+    found: "Found it from experience, it was a constant problem for us when we were together.",
+    // How you'd know your solution worked.
+    fixed:
+      "I know it worked because we can have fun using the website and come to an agreement. We tried it last night and it worked for us: we went with what we came up with.",
   },
   solution: {
     summary:
@@ -25,11 +30,29 @@ const PAGE = {
     ],
   },
   didItWork: {
-    used: null, // How it was used, and by whom
-    fixed: null, // Did it fix the problem? How do you know
-    changed: null, // What you changed after testing
+    // How it was used, and by whom
+    used: 'It was used by my friend group. We joined a "group" and used the processes the website provided us.',
+    // Did it fix the problem? How do you know
+    fixed: "Yes, it fixed the problem.",
+    // What you changed after testing
+    changed: "Some things I changed throughout testing were the layouts, practicality, etc.",
+    changes: [
+      "Layout: the first design felt generic, so we tried four new layouts and switched to swiping cards.",
+      "Search: the new layout lost the search bar, so it came back.",
+      "Speed: places loaded slowly or not at all, so loading was rebuilt and nearby searches are now shared.",
+      "Getting friends in: added an invite link that doesn't require joining a group first.",
+      "Agreeing: added matches when everyone swipes right, a group vote (go, keep swiping, or spin a wheel everyone sees), and Decide for us.",
+      "Past choices: places the group picked and liked before now come first.",
+      "Zagbucks: shows which places near campus take Bulldog Bucks, and fixed missing places like McDonald's, Domino's and Rincon Tapatio.",
+      "Duplicates: the same place sometimes showed up twice, so each place now shows once.",
+    ],
   },
-  learned: [null, null, null], // 3 main things you learned
+  // 3 main things you learned
+  learned: [
+    "How to use Claude Code and HTML, and connect them to Cloudflare.",
+    "How to use the tools given to come up with a solution.",
+    "Trial and error is super important for the whole process. We failed about 15 times before having a finished product I was content with, and even then I want to continue to make changes with it.",
+  ],
 };
 
 const text = (v, hint) => (v ? esc(v) : `<span class="pj-todo">${esc(hint)}</span>`);
@@ -80,7 +103,8 @@ export function renderProject() {
           <dl class="pj-lines">
             <div><dt>How it was used, and by whom</dt><dd>${text(w.used, "Who used it, and how.")}</dd></div>
             <div><dt>Did it fix the problem? How I know</dt><dd>${text(w.fixed, "Did it fix it, and what shows that.")}</dd></div>
-            <div><dt>What I changed after testing</dt><dd>${text(w.changed, "What you changed based on what you saw.")}</dd></div>
+            <div><dt>What I changed after testing</dt><dd>${text(w.changed, "What you changed based on what you saw.")}
+              ${w.changes?.length ? `<ul class="pj-changes">${w.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}</dd></div>
           </dl>
         </div>
         <a class="pj-next" href="#" data-jump="learned" aria-label="Next section">↓</a>
