@@ -16,8 +16,7 @@ const PAGE = {
     // What you noticed, and how you know it's real.
     found: "Found it from experience, it was a constant problem for us when we were together.",
     // How you'd know your solution worked.
-    fixed:
-      "I know it worked because we can have fun using the website and come to an agreement. We tried it last night and it worked for us: we went with what we came up with.",
+    fixed: "We agreed on a place in under 5 minutes while having fun using the website.",
   },
   solution: {
     summary:
@@ -33,7 +32,7 @@ const PAGE = {
     // How it was used, and by whom
     used: 'It was used by my friend group. We joined a "group" and used the processes the website provided us.',
     // Did it fix the problem? How do you know
-    fixed: "Yes, it fixed the problem.",
+    fixed: "Yes, it fixed the problem by helping us make faster decisions.",
     // What you changed after testing
     changed: "Some things I changed throughout testing were the layouts, practicality, etc.",
     changes: [
